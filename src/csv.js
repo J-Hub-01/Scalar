@@ -1,17 +1,107 @@
-import {emptyClass,addStudent,addColumn,valueFor,displayValue,calculated,norm} from './model.js';
-const dangerous = /^[\s\u0000-\u001f]*[=+@\-]/;
-export function csvCell(value){const text=String(value??'');const safe=dangerous.test(text)?`'${text}`:text;return `"${safe.replaceAll('"','""')}"`;}
-export function exportCsv(data){const scores=calculated(data);const rows=[data.columns.map(c=>c.name),...data.students.map(s=>data.columns.map(c=>['total','average','rank'].includes(c.kind)?displayValue(data,s,c,scores):valueFor(s,c)))];return '\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';}
-export function parseCsv(text){const input=String(text).replace(/^\uFEFF/,'');const rows=[];let row=[],cell='',quoted=false,afterQuote=false;
-  for(let i=0;i<input.length;i++){const ch=input[i];if(quoted){if(ch==='"'){if(input[i+1]==='"'){cell+='"';i++;}else{quoted=false;afterQuote=true;}}else cell+=ch;}
-  else if(afterQuote){if(ch===','){row.push(cell);cell='';afterQuote=false;}else if(ch==='\r'||ch==='\n'){row.push(cell);rows.push(row);row=[];cell='';afterQuote=false;if(ch==='\r'&&input[i+1]==='\n')i++;}else if(ch!==' '&&ch!=='\t')throw new Error(`Malformed CSV near character ${i+1}.`);}
-  else if(ch==='"'){if(cell)throw new Error(`Malformed CSV near character ${i+1}.`);quoted=true;}
-  else if(ch===','){row.push(cell);cell='';}else if(ch==='\r'||ch==='\n'){row.push(cell);rows.push(row);row=[];cell='';if(ch==='\r'&&input[i+1]==='\n')i++;}else cell+=ch;}
-  if(quoted)throw new Error('Malformed CSV: unclosed quote.');if(cell!==''||row.length){row.push(cell);rows.push(row);}return rows;
+import {
+  addColumn, addRow, calculated, editableColumns, emptyTable,
+  norm, valueFor
+} from './model.js';
+
+const dangerous = /^[\s\u0000-\u001f]*[=+@-]/;
+
+export function csvCell(value) {
+  const text = String(value ?? '');
+  const safe = dangerous.test(text) ? `'${text}` : text;
+  return `"${safe.replaceAll('"', '""')}"`;
 }
-export function importCsv(text){const rows=parseCsv(text);if(!rows.length)throw new Error('CSV is empty.');const headers=rows[0].map(h=>h.trim());if(headers.length>30)throw new Error('CSV has more than 30 columns.');if(new Set(headers.map(norm)).size!==headers.length)throw new Error('CSV has duplicate column names.');const nameIndex=headers.findIndex(h=>['name','student name'].includes(norm(h)));if(nameIndex<0)throw new Error('CSV needs a Name or Student Name column.');const rollIndex=headers.findIndex(h=>['roll','roll no','roll number'].includes(norm(h)));const data=emptyClass();const ignored=[];const mapping=[];
-  for(let i=0;i<headers.length;i++){if(i===nameIndex||i===rollIndex)continue;const h=headers[i];if(['total','average','rank'].includes(norm(h))){ignored.push(h);continue;}const column=addColumn(data,h,'text');mapping.push([i,column.id]);}
-  if(rows.length-1>500)throw new Error('CSV has more than 500 students.');
-  for(let i=1;i<rows.length;i++){const row=rows[i];if(row.length!==headers.length)throw new Error(`CSV row ${i+1} has ${row.length} cells; expected ${headers.length}.`);const student=addStudent(data,row[nameIndex],rollIndex<0?undefined:row[rollIndex]);for(const [index,id] of mapping)student.cells[id]=row[index];}
-  return {data,ignored};
+
+function headerFor(column) {
+  const type = column.kind === 'id' ? 'ID' : column.kind[0].toUpperCase() + column.kind.slice(1);
+  const suffix = column.kind === 'number' && column.max !== undefined ? `:${column.max}` : '';
+  return `${column.name} [${type}${suffix}]`;
+}
+
+export function exportCsv(data) {
+  const scores = calculated(data);
+  const rows = [data.columns.map(headerFor)];
+  for (const row of data.rows) {
+    if (!editableColumns(data).some(column => row.cells[column.id])) continue;
+    rows.push(data.columns.map(column => ['total', 'average', 'rank'].includes(column.kind)
+      ? scores.get(row.id)[column.kind]
+      : valueFor(data, row, column)));
+  }
+  return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+export function parseCsv(text) {
+  const input = String(text).replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  let afterQuote = false;
+  for (let index = 0; index < input.length; index++) {
+    const char = input[index];
+    if (quoted) {
+      if (char === '"') {
+        if (input[index + 1] === '"') { cell += '"'; index++; }
+        else { quoted = false; afterQuote = true; }
+      } else cell += char;
+    } else if (afterQuote) {
+      if (char === ',') { row.push(cell); cell = ''; afterQuote = false; }
+      else if (char === '\r' || char === '\n') {
+        row.push(cell); rows.push(row); row = []; cell = ''; afterQuote = false;
+        if (char === '\r' && input[index + 1] === '\n') index++;
+      } else if (char !== ' ' && char !== '\t') throw new Error(`Malformed CSV near character ${index + 1}.`);
+    } else if (char === '"') {
+      if (cell) throw new Error(`Malformed CSV near character ${index + 1}.`);
+      quoted = true;
+    } else if (char === ',') { row.push(cell); cell = ''; }
+    else if (char === '\r' || char === '\n') {
+      row.push(cell); rows.push(row); row = []; cell = '';
+      if (char === '\r' && input[index + 1] === '\n') index++;
+    } else cell += char;
+  }
+  if (quoted) throw new Error('Malformed CSV: unclosed quote.');
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+function decodeHeader(header, values) {
+  const annotated = /^(.*?) \[(Serial|ID|Text|Number|Total|Average|Rank)(?::([\d.]+))?\]$/i.exec(header.trim());
+  if (annotated) return { name: annotated[1], kind: annotated[2].toLowerCase(), max: annotated[3] };
+  const name = header.trim();
+  if (!name) throw new Error('CSV has an empty column name.');
+  const lower = norm(name);
+  if (['s.no', 's no', 'serial', 'serial no'].includes(lower)) return { name, kind: 'serial' };
+  if (['id', 'roll', 'roll no', 'roll number', 'code'].includes(lower)
+      || values.some(value => /^0\d+$/.test(value) || /^[\p{L}]+\d+[\p{L}\p{N}]*$/u.test(value))) return { name, kind: 'id' };
+  if (values.filter(Boolean).length && values.filter(Boolean).every(value => /^\d+(?:\.\d+)?$/.test(value))) return { name, kind: 'number' };
+  return { name, kind: 'text' };
+}
+
+export function importCsv(text) {
+  const rows = parseCsv(text);
+  if (!rows.length) throw new Error('CSV is empty.');
+  const headers = rows[0];
+  if (!headers.length || headers.length > 50) throw new Error('CSV needs 1 to 50 columns.');
+  const nonblank = rows.slice(1).filter(row => row.some(value => value.trim() !== ''));
+  if (nonblank.length > 1000) throw new Error('CSV has more than 1000 rows.');
+  const descriptions = headers.map((header, index) => decodeHeader(header, nonblank.map(row => row[index] ?? '')));
+  if (new Set(descriptions.map(column => norm(column.name))).size !== descriptions.length) throw new Error('CSV has duplicate column names.');
+  const data = emptyTable();
+  data.columns = [];
+  data.nextColumnId = 1;
+  if (!descriptions.some(column => column.kind === 'serial')) {
+    addColumn(data, 'S.No', 'serial');
+  }
+  const mapping = descriptions.map(column => addColumn(data, column.name, column.kind, column.max));
+  for (let index = 0; index < nonblank.length; index++) {
+    const values = nonblank[index];
+    if (values.length !== headers.length) throw new Error(`CSV row ${index + 2} has ${values.length} cells; expected ${headers.length}.`);
+    const cells = {};
+    for (let at = 0; at < mapping.length; at++) {
+      if (['serial', 'total', 'average', 'rank'].includes(mapping[at].kind)) continue;
+      cells[mapping[at].id] = values[at];
+    }
+    try { addRow(data, cells); }
+    catch (error) { throw new Error(`CSV row ${index + 2}: ${error.message}`); }
+  }
+  return data;
 }

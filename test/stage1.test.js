@@ -42,6 +42,8 @@ test('commas, full stops, newlines and next separate values while decimals stay 
   assert.equal(result.session.data.rows.length, 3);
   assert.equal(result.session.data.rows[0].cells[maths.id], '15.5');
   assert.equal(result.session.data.rows[1].cells[maths.id], undefined);
+  const full = execute(createSession(data), 'E1 Om 15 20 next E2 Neha 18 22');
+  assert.equal(full.ok, true, full.message);
 });
 
 test('adjacent Text columns ask for separators and Next Das is never silently dropped', () => {
@@ -55,6 +57,9 @@ test('adjacent Text columns ask for separators and Next Das is never silently dr
   const named = execute(createSession(), 'Next Das');
   assert.equal(named.ok, true);
   assert.equal(named.session.data.rows[0].cells.name, 'Next Das');
+  const ambiguous = execute(createSession(), 'Om next Das');
+  assert.equal(ambiguous.ok, false);
+  assert.match(ambiguous.message, /comma or new line/);
 });
 
 test('skip and empty leave blank values; invalid value reports row and column without change', () => {
@@ -144,4 +149,27 @@ test('IDs preserve leading zeros and remain unique; calculated columns derive va
   assert.equal(a.cells[id.id], 'E001');
   assert.equal(calculated(data).get(a.id).total, '20');
   assert.equal(parseNumber('fifteen and a half'), null);
+});
+
+test('adjacent Text values work with separators and serial cells stay read-only', () => {
+  const data = emptyTable();
+  const remark = addColumn(data, 'Remark', 'text');
+  const result = execute(createSession(data), 'Next Das, ready');
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.session.data.rows[0].cells.name, 'Next Das');
+  assert.equal(result.session.data.rows[0].cells[remark.id], 'ready');
+  assert.throws(() => setCell(result.session.data, result.session.data.rows[0].id, 'serial', '9'), /read-only/);
+});
+
+test('Total, Average and Rank calculate from Number columns', () => {
+  const data = emptyTable();
+  const maths = addColumn(data, 'Maths', 'number');
+  const science = addColumn(data, 'Science', 'number');
+  const total = addColumn(data, 'Total', 'total');
+  const average = addColumn(data, 'Average', 'average');
+  const rank = addColumn(data, 'Rank', 'rank');
+  const om = addRow(data, { name: 'Om', [maths.id]: '20', [science.id]: '30' });
+  const neha = addRow(data, { name: 'Neha', [maths.id]: '18', [science.id]: '22' });
+  assert.deepEqual([valueFor(data, om, total), valueFor(data, om, average), valueFor(data, om, rank)], ['50', '25', '1']);
+  assert.deepEqual([valueFor(data, neha, total), valueFor(data, neha, rank)], ['40', '2']);
 });

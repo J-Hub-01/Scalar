@@ -71,8 +71,15 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
   }
 
   field.addEventListener('input', event => {
-    if (active) { active.recognition.abort(); finish(active, 'Listening stopped: other input detected.'); }
-    if (event.inputType === 'insertFromPaste') insertion = lastValue;
+    if (active) {
+      const attempt = active;
+      active = null;
+      try { attempt.recognition.abort(); } catch {}
+      (button.querySelector('.button-label') || button).textContent = 'Live listen';
+      announce('Listening stopped: other input detected.');
+    }
+    if (event.inputType === 'insertFromPaste' || event.inputType === 'insertReplacementText') insertion = lastValue;
+    else insertion = null;
     lastValue = field.value;
     onTextChange();
   });

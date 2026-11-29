@@ -1,6 +1,6 @@
 # SayMarks
 
-A local browser app for previewing and confirming student marks. The browser stores class data locally; nothing is sent to a server. There are no accounts, API keys, external services, fonts or analytics.
+A local, voice-first general table. Speak values into Add rows or Fill column, check the table, and undo a change when needed. It uses plain HTML, CSS, and JavaScript with no framework, backend, accounts, or API keys.
 
 ## Run
 
@@ -8,12 +8,24 @@ A local browser app for previewing and confirming student marks. The browser sto
 docker compose up --build
 ```
 
-Open http://localhost:3000. No `.env` is needed. Run tests with `npm test` (Node 20 or later).
+Open http://localhost:3000. No `.env` is needed. Run `npm test` with Node 20 or later.
 
-## Commands
+## Enter data
 
-Use the Help panel in the app for examples. Type, paste or dictate into the command field. Enter previews a change; a second Enter confirms it. Shift+Enter adds a line, Escape cancels preview. `Undo` restores the previous data change. `Undo text` restores a pasted or dictated insertion. Manual cell edits save on Enter or blur and cancel on Escape.
+The blank table has **S.No** (automatic) and **Name**. Add any Serial, ID, Text, Number, Total, Average, or Rank column from **+ Column** or the `Add column Remarks` command. Number columns may have a maximum. The column menu also renames, changes type when existing values fit, moves, sorts, and deletes. **+ Row** adds a real empty row.
 
-## Limits
+In **Add rows**, values go through the editable columns from left to right, then continue on a new row. Commas, full stops, new lines, and `next` separate values; decimal points stay within numbers. `empty` or `skip` leaves a cell blank. Adjacent Text columns need separators. For columns Roll No (ID), Name, Maths, Science, one entry is:
 
-At most 500 students and 30 columns. Subject maxima must be above 0 and at most 1000. Marks have at most two decimals. Ambiguous student names and invalid batches are rejected; review the preview before confirming. Speech recognition depends on the browser and microphone permission. CSV import replaces the current class only after confirmation. Local storage is device and browser specific; download CSV for a portable copy.
+```text
+E25543 Om 20 25 E25544 Neha Das 18 22
+```
+
+In **Fill column**, select a column and speak `Om 15, Neha 18`. A row is matched by an exact ID or Text value, or a unique first word. Without names, values fill downward from the selected cell. Bulk entry never overwrites filled cells. Use a cell edit or `Change Om Maths to 17` to replace a value. `Who is missing in Maths`, `Undo`, and `Help` are also available.
+
+Typing, pasting, and dictation only fill the input. Enter or **Apply** runs once. Invalid batches change nothing and identify the value, row, and column. Click a table cell to select it; type to replace, Enter to move down, Tab to move right, arrow keys to navigate, and Escape to cancel editing. Clicking another cell saves the current edit.
+
+## Data and speech
+
+Table data and undo history are stored in this browser. Download CSV for a portable copy. CSV export includes column types and Number maxima in the headers so importing it restores ID and Number columns; ID values such as `E001` and `00123` stay as text. Blank rows are omitted. An older SayMarks draft is migrated when possible; invalid saved data is not loaded.
+
+The app itself has no server endpoint for data or audio. Browser speech recognition and third-party dictation tools may send audio to their own services under their privacy policies. Live listen depends on browser support and microphone permission. It continues through pauses until Stop; final recognition results received during stopping are kept. **Undo text** restores only the latest dictated or pasted insertion.

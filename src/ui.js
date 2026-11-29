@@ -5,6 +5,7 @@ import {
   setCell, sortRows, valueFor
 } from './model.js';
 import { setupSpeech } from './speech.js';
+import { exportCsv, importCsv } from './csv.js';
 import { loadSession, saveSession } from './storage.js';
 
 const $ = id => document.getElementById(id);
@@ -316,6 +317,30 @@ $('column-sort-asc').addEventListener('click', () => columnAction(data => sortRo
 $('column-sort-desc').addEventListener('click', () => columnAction(data => sortRows(data, menuColumnId, 'desc')));
 $('column-delete').addEventListener('click', () => columnAction(data => deleteColumn(data, menuColumnId)));
 $('column-cancel').addEventListener('click', closeColumnMenu);
+$('import-button').addEventListener('click', () => $('import-file').click());
+$('import-file').addEventListener('change', async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const data = importCsv(await file.text());
+    commit(data, `Imported ${data.rows.length} rows · Undo`);
+    $('import-button').focus();
+  } catch (error) { announce(`Import failed: ${error.message}`); }
+  event.target.value = '';
+});
+$('download').addEventListener('click', () => {
+  const blob = new Blob([exportCsv(session.data)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'saymarks.csv';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  announce('CSV downloaded.');
+  $('download').focus();
+});
 $('clear-table').addEventListener('click', () => {
   if (!window.confirm('Clear the entire table? You can undo this change.')) return;
   commit(emptyTable(), 'Cleared table · Undo');

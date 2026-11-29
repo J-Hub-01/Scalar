@@ -78,6 +78,9 @@ function takeText(words, nextColumn, firstColumn, separated) {
 export function parseRows(data, raw) {
   const columns = editableColumns(data);
   if (!columns.length) throw new Error('Add an editable column first.');
+  if (columns[0].kind === 'text' && /\bnext\b/.test(raw)) {
+    throw new Error('“next” could be part of a Text name. Use a comma or new line to separate rows.');
+  }
   const pieces = splitParts(raw);
   if (!pieces.length) throw new Error('Enter row values.');
   const rows = [];
