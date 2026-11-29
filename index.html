@@ -2,57 +2,30 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SayMarks</title>
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="src/ui.js"></script>
 </head>
 <body>
-  <a class="skip" href="#command">Skip to command</a>
-  <header class="app-header"><div class="shell header-inner"><strong class="brand">SayMarks</strong><span class="tagline">Speak marks. Check before saving.</span></div></header>
-  <main class="shell workspace">
-    <section class="panel controls" aria-label="Voice and commands">
-      <button id="listen" class="listen-button" type="button">Live listen</button>
-      <label for="command">Command</label>
-      <textarea id="command" rows="4" placeholder="Try: Aman 15, Raj 18, Priya absent" aria-describedby="command-hint"></textarea>
-      <p class="hint" id="command-hint">Enter previews; Enter again confirms. Shift+Enter adds a line. Option/Alt+M toggles listening.</p>
-      <div class="command-actions"><button id="run" type="button">Preview</button><button id="undo-text" type="button">Undo text</button></div>
-      <section id="preview-card" class="preview-card" aria-label="Change preview" data-has-preview="false">
-        <div id="preview" class="preview">No change to preview.</div>
-        <div class="preview-actions"><button id="confirm" type="button" disabled>Confirm</button><button id="cancel" type="button">Cancel</button></div>
-      </section>
-      <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
-      <p class="input-note">Use either Live listen or Wispr Flow, not both.</p>
-    </section>
-
-    <section class="panel table-panel" aria-labelledby="class-heading">
-      <div class="table-toolbar" aria-label="Class actions">
-        <div class="toolbar-actions">
-          <button id="add-student" type="button">Add student</button>
-          <button id="add-column" type="button" aria-expanded="false" aria-controls="column-tools">Add column</button>
-          <label class="file-button">Import CSV<input id="import" type="file" accept=".csv,text/csv"></label>
-          <button id="download" type="button">Download CSV</button>
-          <button id="undo-change" type="button">Undo change</button>
-          <details id="more-menu" class="more-menu"><summary>More</summary><div class="more-content">
-            <button id="sample" type="button">Load sample class</button>
-            <button id="clear-class" type="button">Clear class</button>
-            <label class="speech-toggle"><input id="app-speech" type="checkbox"> Speak results</label>
-            <details class="help"><summary>Help</summary><p>Click an example to fill the command field; it will not run until Enter or Preview. Enter previews, Enter again confirms, Escape cancels, Shift+Enter adds a line. Option/Alt+M toggles Live listen. Enter while listening stops it. Use Undo change for saved data and Undo text for pasted or dictated text.</p><div id="help-content"></div></details>
-          </div></details>
-        </div>
-        <div id="column-tools" class="column-tools" hidden>
-          <div class="column-form-grid">
-            <div><label for="column-name">Column name</label><input id="column-name" type="text"></div>
-            <div><label for="column-type">Type</label><select id="column-type"><option value="subject">Subject</option><option value="text">Text</option><option value="total">Total</option><option value="average">Average</option><option value="rank">Rank</option></select></div>
-            <div id="column-max-wrap"><label for="column-max">Maximum</label><input id="column-max" type="number" min="0.01" max="1000" step="0.01" value="20"></div>
-          </div>
-          <div class="column-form-actions"><button id="column-submit" type="button">Add</button><button id="column-cancel" type="button">Cancel</button></div>
-        </div>
+  <header class="app-header"><strong>SayMarks</strong><span>Speak your data. Check the table.</span></header>
+  <main>
+    <section class="voice-bar" aria-label="Voice entry">
+      <button id="listen" type="button">Live listen</button>
+      <div class="entry-area">
+        <label for="command">Values or command</label>
+        <textarea id="command" rows="2" placeholder="E25543 Om 20 25 E25544 Neha Das 18 22" aria-describedby="next-hint"></textarea>
+        <p id="next-hint"></p>
       </div>
-      <div class="section-head"><h1 id="class-heading">Class marks</h1><span id="count">0 students</span></div>
-      <div id="table-wrap" class="table-wrap"></div>
-      <div id="summary"></div>
+      <fieldset class="modes"><legend>Entry mode</legend><label><input type="radio" name="mode" value="rows" checked> Add rows</label><label><input type="radio" name="mode" value="fill"> Fill column</label></fieldset>
+      <div class="voice-actions"><label for="fill-column">Column</label><select id="fill-column"></select><button id="apply" type="button">Apply</button><button id="undo-text" type="button">Undo text</button></div>
     </section>
+    <p id="message" role="status" aria-live="polite" aria-atomic="true"></p>
+    <section class="table-section" aria-label="Data table">
+      <div class="table-toolbar"><button id="undo-change" type="button">Undo</button><button id="help-button" type="button" aria-expanded="false" aria-controls="help-panel">Help</button></div>
+      <div id="table-scroll"><table id="data-table"></table></div>
+    </section>
+    <section id="help-panel" hidden aria-label="Help"><h2>Help</h2><p>Add rows is the default mode. Speak values in column order. Commas, full stops, new lines, and “next” separate values. Use “empty” or “skip” for a blank cell.</p><p>Fill column: choose a column, then say “Om 15, Neha 18” or select a cell and say “15 18”.</p><p>Commands: Add column Remarks; Change Om Maths to 17; Who is missing in Maths; Undo; Help.</p></section>
   </main>
 </body>
 </html>

@@ -1,51 +1,188 @@
-import {norm} from './model.js';
-const ONES={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19};
-const TENS={twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
-const SOUNDS=new Set(['to','too','for','won','ate']);
-export function parseMark(raw,max=1000) {
-  const text=norm(raw).replace(/[.!?]+$/,'').trim();
-  if(text==='empty') return {kind:'empty'};
-  if(text==='absent') return {kind:'value',value:'Absent'};
-  if(SOUNDS.has(text)) return {error:`Heard “${raw.trim()}”; sound-alike number words are not accepted.`};
-  let n;
-  if(/^\d+(?:\.\d{1,2})?$/.test(text)) n=Number(text);
+import { editableColumns, norm } from './model.js';
+
+const ONES = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+
+export function parseNumber(raw, max) {
+  const text = norm(raw);
+  let value;
+  if (/^\d+(?:\.\d+)?$/.test(text)) value = text;
   else {
-    const words=text.replace(/-/g,' ').split(/\s+/);
-    if(words.some(w=>SOUNDS.has(w))) return {error:`Heard “${raw.trim()}”; sound-alike number words are not accepted.`};
-    const point=words.indexOf('point');
-    const whole=point<0?words:words.slice(0,point);
-    if(!whole.length&&point<0) return {error:`“${raw.trim()}” is not one mark.`};
-    const small=parts=>{if(!parts.length)return 0;if(parts.length===1)return ONES[parts[0]]??TENS[parts[0]];if(parts.length===2&&TENS[parts[0]]!==undefined&&ONES[parts[1]]>0&&ONES[parts[1]]<10)return TENS[parts[0]]+ONES[parts[1]];return undefined;};
-    let base;
-    if(whole.length===2&&ONES[whole[0]]>0&&ONES[whole[0]]<10&&whole[1]==='thousand')base=ONES[whole[0]]*1000;
-    else if(whole.length>=2&&ONES[whole[0]]>0&&ONES[whole[0]]<10&&whole[1]==='hundred'){const rest=whole.slice(2).filter(w=>w!=='and');const remainder=small(rest);base=remainder===undefined?undefined:ONES[whole[0]]*100+remainder;}
-    else base=small(whole);
-    if(base===undefined) return {error:`“${raw.trim()}” is not a valid number.`};
-    if(point>=0){const digits=words.slice(point+1);if(!digits.length||digits.length>2||digits.some(w=>ONES[w]===undefined||ONES[w]>9))return {error:`“${raw.trim()}” needs one or two decimal digits.`};base+=Number(`0.${digits.map(w=>ONES[w]).join('')}`);}
-    n=base;
+    const parts = text.replaceAll('-', ' ').split(/\s+/);
+    const point = parts.indexOf('point');
+    const whole = point < 0 ? parts : parts.slice(0, point);
+    const digits = point < 0 ? [] : parts.slice(point + 1);
+    if (!whole.length || (point >= 0 && (!digits.length || digits.some(word => ONES[word] === undefined || ONES[word] > 9)))) return null;
+    let number = 0;
+    let group = 0;
+    let previousTens = false;
+    for (const word of whole) {
+      if (word === 'and' && group > 0) continue;
+      if (word === 'hundred' && group > 0) { group *= 100; previousTens = false; continue; }
+      if (word === 'thousand' && group > 0) { number += group * 1000; group = 0; previousTens = false; continue; }
+      if (TENS[word] !== undefined) { if (previousTens) return null; group += TENS[word]; previousTens = true; continue; }
+      if (ONES[word] !== undefined) {
+        if (previousTens && ONES[word] >= 10) return null;
+        if (!previousTens && group > 0 && !whole.includes('hundred') && !whole.includes('thousand')) return null;
+        group += ONES[word]; previousTens = false; continue;
+      }
+      return null;
+    }
+    number += group;
+    value = point < 0 ? String(number) : `${number}.${digits.map(word => ONES[word]).join('')}`;
   }
-  if(n===undefined||n<0||n>max) return {error:`“${raw.trim()}” must be from 0 to ${max}.`};
-  return {kind:'value',value:String(n)};
+  if (max !== undefined && Number(value) > Number(max)) return null;
+  return value;
 }
-export function splitNames(text) { return text.split(/\s*(?:,|\n|\band\b|\bnext\b)\s*/i).map(s=>s.trim()).filter(Boolean); }
+
+export const isBlankWord = word => /^(?:empty|skip)$/i.test(word);
+const isId = word => /^[\p{L}\p{N}]*\d[\p{L}\p{N}]*$/u.test(word);
+const isLetter = word => /^\p{L}$/u.test(word);
+
+function splitParts(raw) {
+  return String(raw).replace(/\r\n?/g, '\n').split(/(,|\n|\.(?=\s|$)|\bnext\b)/g).map(value => value.trim()).filter(Boolean);
+}
+
+function takeId(words) {
+  if (isBlankWord(words[0])) return { value: '', count: 1 };
+  if (isLetter(words[0]) && /^\d+$/.test(words[1] ?? '')) return { value: words[0] + words[1], count: 2 };
+  if (isId(words[0])) return { value: words[0], count: 1 };
+  return null;
+}
+
+function takeNumber(words, max) {
+  if (isBlankWord(words[0])) return { value: '', count: 1 };
+  for (let count = Math.min(words.length, 8); count >= 1; count--) {
+    const value = parseNumber(words.slice(0, count).join(' '), max);
+    if (value !== null) return { value, count };
+  }
+  return null;
+}
+
+function fits(column, words) {
+  if (!words.length) return false;
+  if (column.kind === 'id') return !!takeId(words);
+  if (column.kind === 'number') return !!takeNumber(words, column.max);
+  return false;
+}
+
+function takeText(words, nextColumn, firstColumn, separated) {
+  if (isBlankWord(words[0])) return { value: '', count: 1 };
+  const boundary = nextColumn ?? (firstColumn?.kind === 'id' ? firstColumn : null);
+  if (boundary?.kind === 'text') return separated ? { value: words.join(' '), count: words.length } : null;
+  if (!boundary) return { value: words.join(' '), count: words.length };
+  const at = words.findIndex((_, index) => index > 0 && fits(boundary, words.slice(index)));
+  return at < 0 ? { value: words.join(' '), count: words.length } : { value: words.slice(0, at).join(' '), count: at };
+}
+
+export function parseRows(data, raw) {
+  const columns = editableColumns(data);
+  if (!columns.length) throw new Error('Add an editable column first.');
+  const pieces = splitParts(raw);
+  if (!pieces.length) throw new Error('Enter row values.');
+  const rows = [];
+  let current = {};
+  let index = 0;
+  let touched = false;
+  const finish = () => {
+    if (touched) rows.push(current);
+    current = {};
+    index = 0;
+    touched = false;
+  };
+  for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex++) {
+    const piece = pieces[pieceIndex];
+    const separated = pieceIndex + 1 < pieces.length && [',', '.', '\n'].includes(pieces[pieceIndex + 1]);
+    if (piece === ', ' || piece === ',' || piece === '.' || piece === '\n') continue;
+    if (piece === 'next') { if (!touched && !rows.length) throw new Error('“next” needs a row before it.'); if (touched) finish(); continue; }
+    const words = piece.split(/\s+/).filter(Boolean);
+    let pos = 0;
+    while (pos < words.length) {
+      if (index >= columns.length) finish();
+      const column = columns[index];
+      const rest = words.slice(pos);
+      const nextColumn = columns[index + 1];
+      const taken = column.kind === 'id' ? takeId(rest) : column.kind === 'number' ? takeNumber(rest, column.max) : takeText(rest, nextColumn, columns[0], separated);
+      if (!taken || !taken.count) throw new Error(`Row ${rows.length + 1}, ${column.name}, “${rest.join(' ')}”: cannot read this value; use separators if values are adjacent text.`);
+      current[column.id] = taken.value;
+      touched = true;
+      pos += taken.count;
+      index++;
+    }
+    if (index >= columns.length) finish();
+  }
+  finish();
+  if (!rows.length) throw new Error('No rows to add.');
+  return rows;
+}
+
+function distance(a, b) {
+  const x = norm(a), y = norm(b);
+  const matrix = Array.from({ length: x.length + 1 }, (_, i) => Array.from({ length: y.length + 1 }, (_, j) => i || j));
+  for (let i = 1; i <= x.length; i++) for (let j = 1; j <= y.length; j++) {
+    matrix[i][j] = Math.min(matrix[i - 1][j] + 1, matrix[i][j - 1] + 1, matrix[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+  }
+  return matrix[x.length][y.length];
+}
+
+export function resolveRow(data, input) {
+  const wanted = norm(input);
+  const candidates = data.rows.filter(row => data.columns.some(column => ['id', 'text'].includes(column.kind) && {
+    constValue: row.cells[column.id]
+  }.constValue && norm(row.cells[column.id]) === wanted));
+  if (candidates.length === 1) return { row: candidates[0] };
+  if (candidates.length > 1) return { error: `“${input}” matches more than one row.` };
+  const first = data.rows.filter(row => data.columns.some(column => ['id', 'text'].includes(column.kind) && norm(row.cells[column.id]).split(' ')[0] === wanted));
+  if (first.length === 1) return { row: first[0] };
+  if (first.length > 1) return { error: `“${input}” matches more than one row.` };
+  const names = data.rows.flatMap(row => data.columns.filter(column => ['id', 'text'].includes(column.kind) && row.cells[column.id]).map(column => row.cells[column.id]));
+  const near = names.find(name => distance(name, input) <= 2 || distance(name.split(' ')[0], input) <= 1);
+  return { error: near ? `Row “${input}” was not found. Did you mean “${near}”? Nothing changed.` : `Row “${input}” was not found. Nothing changed.` };
+}
+
+export function parseFill(data, column, raw, startRow = 0) {
+  if (!['id', 'text', 'number'].includes(column.kind)) throw new Error(`${column.name} is read-only.`);
+  const pieces = splitParts(raw).filter(piece => ![',', '.', '\n', 'next'].includes(piece));
+  if (!pieces.length) throw new Error('Enter values to fill.');
+  const changes = [];
+  let cursor = startRow;
+  for (const piece of pieces) {
+    const words = piece.split(/\s+/).filter(Boolean);
+    let pos = 0;
+    while (pos < words.length) {
+      let found = null;
+      let nameCount = 0;
+      for (let count = words.length - pos - 1; count >= 1; count--) {
+        const result = resolveRow(data, words.slice(pos, pos + count).join(' '));
+        if (result.row) { found = result.row; nameCount = count; break; }
+      }
+      if (found) { cursor = data.rows.findIndex(row => row.id === found.id); pos += nameCount; }
+      const rest = words.slice(pos);
+      const taken = column.kind === 'number' ? takeNumber(rest, column.max) : column.kind === 'id' ? takeId(rest) : { value: rest.join(' '), count: rest.length };
+      if (!taken || !taken.count) {
+        const name = words.slice(pos, -1).join(' ');
+        const result = name ? resolveRow(data, name) : null;
+        throw new Error(result?.error ?? `Row ${cursor + 1}, ${column.name}: invalid value “${rest.join(' ')}”.`);
+      }
+      if (cursor >= data.rows.length) throw new Error(`Row ${cursor + 1}, ${column.name}: no row exists.`);
+      const row = data.rows[cursor];
+      if (row.cells[column.id]) throw new Error(`Row ${cursor + 1}, ${column.name}: already filled. Nothing changed.`);
+      changes.push({ rowId: row.id, columnId: column.id, value: taken.value });
+      pos += taken.count;
+      cursor++;
+    }
+  }
+  return changes;
+}
+
 export function parseCommand(raw) {
-  const text=String(raw).replace(/^\uFEFF/,'').trim().replace(/[.!?।]+$/,'').trim();
-  if(!text) return {type:'invalid',error:'Enter a command.'};
-  let m;
-  if(/^undo$/i.test(text))return {type:'undo'};
-  if(/^help$/i.test(text))return {type:'help'};
-  if(/^add\s+students\s+(.+)$/is.test(text))return {type:'addStudents',names:splitNames(text.replace(/^add\s+students\s+/i,''))};
-  if((m=text.match(/^rename\s+student\s+(.+?)\s+to\s+(.+)$/i)))return {type:'renameStudent',student:m[1],name:m[2]};
-  if((m=text.match(/^(?:add\s+subject|create\s+column)\s+(.+?)(?:\s+out\s+of\s+(.+))?$/i)))return {type:'addSubject',name:m[1],max:m[2]};
-  if((m=text.match(/^add\s+(?:text|normal)\s+column\s+(.+)$/i)))return {type:'addText',name:m[1]};
-  if((m=text.match(/^add\s+(total|average|rank)\s+column$/i)))return {type:'addCalculated',kind:m[1].toLowerCase()};
-  if((m=text.match(/^select\s+column\s+(.+)$/i)))return {type:'select',column:m[1]};
-  if((m=text.match(/^who\s+is\s+missing\s+in\s+(.+)$/i)))return {type:'missing',column:m[1]};
-  if((m=text.match(/^read\s+column\s+(.+)$/i)))return {type:'readColumn',column:m[1]};
-  if((m=text.match(/^change\s+(.+?)\s+to\s+(.+)$/i)))return {type:'change',target:m[1],value:m[2]};
-  if((m=text.match(/^row\s+(.+)$/i)))return {type:'row',body:m[1]};
-  if((m=text.match(/^fill\s+(.+)$/i)))return {type:'fill',body:m[1]};
-  if(/^(?:delete|remove|clear|erase|edit|update|replace)\b/i.test(text))return {type:'invalid',error:'Command not understood. Try Help.'};
-  if(/^roll\s+/i.test(text))return {type:'nameEntry',body:text};
-  return {type:'maybeNameEntry',body:text};
+  const text = String(raw ?? '').trim().replace(/[.!?]+$/, '').trim();
+  let match;
+  if (/^undo$/i.test(text)) return { type: 'undo' };
+  if (/^help$/i.test(text)) return { type: 'help' };
+  if ((match = /^who\s+is\s+missing\s+in\s+(.+)$/i.exec(text))) return { type: 'missing', column: match[1] };
+  if ((match = /^add\s+column\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1] };
+  if ((match = /^change\s+(.+?)\s+to\s+(.+)$/i.exec(text))) return { type: 'change', target: match[1], value: match[2] };
+  if (/^(?:delete|remove|clear|erase|rename|sort|move)\b/i.test(text)) return { type: 'invalid' };
+  return { type: 'entry', body: text };
 }

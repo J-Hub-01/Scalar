@@ -1,15 +1,99 @@
-export function setupSpeech({field,button,announce,onTextChange=()=>{}}){
-  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  const synth=window.speechSynthesis;
-  const history=[];let current=null,lastValue=field.value,speaking=false;
-  const push=value=>{history.push(value);if(history.length>10)history.shift();};
-  const stopSpeech=()=>{if(synth)synth.cancel();speaking=false;};
-  function finish(attempt,message,abort=false){if(current!==attempt)return;current=null;attempt.active=false;try{if(abort)attempt.recognition.abort();else attempt.recognition.stop();}catch{}if(!abort&&field.value!==attempt.before)push(attempt.before);button.textContent='Live listen';field.focus();lastValue=field.value;announce(message);}
-  function stop(){if(current)finish(current,'Live listen stopped.');}
-  function toggle(){if(current){stop();return;}if(!Recognition){announce('Live listen unsupported in this browser.');return;}stopSpeech();const recognition=new Recognition();recognition.lang='en-IN';recognition.continuous=true;recognition.interimResults=true;const attempt={recognition,before:field.value,active:true};current=attempt;button.textContent='Stop listening';recognition.onresult=event=>{if(current!==attempt||!attempt.active)return;const transcript=Array.from(event.results).map(r=>r[0]?.transcript||'').join(' ').trim();field.value=`${attempt.before}${attempt.before&&!/\s$/.test(attempt.before)&&transcript?' ':''}${transcript}`;lastValue=field.value;onTextChange();};recognition.onerror=event=>finish(attempt,`Live listen stopped: ${event.error||'unknown error'}.`,true);recognition.onend=()=>finish(attempt,'Live listen stopped: silence or recognition ended.');try{recognition.start();field.focus();announce('Live listen started. Speak marks now.');}catch(error){finish(attempt,`Live listen stopped: ${error.message||'could not start'}.`,true);}}
-  field.addEventListener('input',event=>{const before=lastValue,after=field.value;if(current)finish(current,'Live listen stopped: other input detected',true);if(event.inputType==='insertFromPaste'||after.length-before.length>1)push(before);lastValue=after;onTextChange();});
-  document.addEventListener('keydown',event=>{if(event.altKey&&event.code==='KeyM'&&!event.repeat){event.preventDefault();toggle();}else if(event.key==='Escape'&&current){event.preventDefault();stop();}});
-  if(!Recognition){button.disabled=true;button.title='Browser speech recognition is unsupported.';}
-  button.addEventListener('click',toggle);
-  return {listening:()=>!!current,toggle,stop,stopSpeech,clearTextHistory(){history.length=0;lastValue=field.value;},syncField(){lastValue=field.value;},undoText(){if(!history.length){announce('No text insertion to undo.');return;}field.value=history.pop();lastValue=field.value;onTextChange();field.focus();announce('Undid the latest text insertion.');},speak(message){if(!document.getElementById('app-speech')?.checked||!synth||!window.SpeechSynthesisUtterance)return;stopSpeech();const u=new window.SpeechSynthesisUtterance(message);u.lang='en-IN';u.onstart=()=>{speaking=true;};u.onend=()=>{speaking=false;};synth.speak(u);}};
+export function setupSpeech({ field, button, announce, onTextChange = () => {} }) {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let active = null;
+  let lastValue = field.value;
+  let insertion = null;
+
+  const join = (left, right) => `${left}${left && !/\s$/.test(left) && right ? ' ' : ''}${right}`;
+
+  function finish(attempt, message) {
+    if (active !== attempt) return;
+    const spoken = join(attempt.completed, attempt.current).trim();
+    field.value = join(attempt.before, spoken);
+    if (spoken) insertion = attempt.before;
+    active = null;
+    button.textContent = 'Live listen';
+    lastValue = field.value;
+    field.focus();
+    onTextChange();
+    announce(message);
+  }
+
+  function startSession(attempt) {
+    const recognition = new Recognition();
+    attempt.recognition = recognition;
+    recognition.lang = 'en-IN';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.onresult = event => {
+      if (active !== attempt) return;
+      attempt.current = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
+      field.value = join(attempt.before, join(attempt.completed, attempt.current).trim());
+      lastValue = field.value;
+      onTextChange();
+    };
+    recognition.onerror = event => {
+      if (active !== attempt) return;
+      finish(attempt, `Listening stopped: ${event.error || 'recognition error'}.`);
+    };
+    recognition.onend = () => {
+      if (active !== attempt) return;
+      attempt.completed = join(attempt.completed, attempt.current).trim();
+      attempt.current = '';
+      if (attempt.stopping) finish(attempt, 'Listening stopped.');
+      else {
+        try { startSession(attempt); }
+        catch (error) { finish(attempt, `Listening stopped: ${error.message || 'could not restart'}.`); }
+      }
+    };
+    recognition.start();
+  }
+
+  function stop() {
+    if (!active || active.stopping) return;
+    active.stopping = true;
+    try { active.recognition.stop(); }
+    catch { finish(active, 'Listening stopped.'); }
+  }
+
+  function toggle() {
+    if (active) { stop(); return; }
+    if (!Recognition) { announce('Live listen is unsupported in this browser.'); return; }
+    const attempt = { before: field.value, completed: '', current: '', stopping: false, recognition: null };
+    active = attempt;
+    try {
+      startSession(attempt);
+      button.textContent = 'Stop listening';
+      announce('Listening started.');
+    } catch (error) {
+      finish(attempt, `Listening stopped: ${error.message || 'could not start'}.`);
+    }
+  }
+
+  field.addEventListener('input', event => {
+    if (active) { active.recognition.abort(); finish(active, 'Listening stopped: other input detected.'); }
+    if (event.inputType === 'insertFromPaste') insertion = lastValue;
+    lastValue = field.value;
+    onTextChange();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.altKey && event.code === 'KeyM' && !event.repeat) { event.preventDefault(); toggle(); }
+    if (event.key === 'Escape' && active) { event.preventDefault(); stop(); }
+  });
+  if (!Recognition) button.title = 'Speech recognition is unsupported.';
+  button.addEventListener('click', toggle);
+
+  return {
+    listening: () => !!active,
+    stop,
+    undoText() {
+      if (insertion === null) { announce('No dictated or pasted insertion to undo.'); return; }
+      field.value = insertion;
+      insertion = null;
+      lastValue = field.value;
+      onTextChange();
+      field.focus();
+      announce('Undid the latest text insertion.');
+    }
+  };
 }

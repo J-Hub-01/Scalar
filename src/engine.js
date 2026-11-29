@@ -1,55 +1,97 @@
-import {emptyClass,cloneClass,addStudent,addColumn,setCell,validateName,norm,subjectColumns,valueFor,displayValue,calculated} from './model.js';
-import {parseCommand,parseMark} from './parser.js';
-import {sampleClass} from './sample.js';
-const reject=(message,problems=[])=>({ok:false,message,problems});
-const plan=(data,message,changes=[],problems=[],end='')=>({ok:changes.length>0,immediate:false,message,changes,problems,end});
-export function createSession(){return {data:emptyClass(),undo:[]};}
-export function commitData(session,data){return {data,undo:[...session.undo.slice(-19),cloneClass(session.data)]};}
-export function undoChange(session){if(!session.undo.length)return {ok:false,session,message:'Nothing to undo.'};return {ok:true,session:{data:session.undo.at(-1),undo:session.undo.slice(0,-1)},message:'Undid the last data change.'};}
-function distance(a,b){const x=norm(a),y=norm(b),d=Array.from({length:x.length+1},(_,i)=>Array.from({length:y.length+1},(_,j)=>i||j));for(let i=1;i<=x.length;i++)for(let j=1;j<=y.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(x[i-1]===y[j-1]?0:1));return d[x.length][y.length];}
-function resolve(items,input,type){const wanted=norm(input);let matches=items.filter(item=>norm(item.name)===wanted);if(matches.length===1)return {item:matches[0]};if(type==='student'){matches=items.filter(item=>norm(item.name.split(/\s+/)[0])===wanted);if(matches.length===1)return {item:matches[0]};if(matches.length>1)return {error:`“${input}” matches more than one student.`};}
-  const near=items.filter(item=>distance(item.name,wanted)<=2 || (type==='student'&&distance(item.name.split(/\s+/)[0],wanted)<=1));if(near.length===1)return {item:near[0],note:`heard ${input}, matched ${near[0].name}`};return {error:near.length>1?`“${input}” is ambiguous.`:`${type==='student'?'Student':'Column'} “${input}” was not found.`};}
-export const resolveStudent=(data,input)=>resolve(data.students,input,'student');
-export const resolveColumn=(data,input)=>resolve(data.columns,input,'column');
-function selected(data){return data.columns.find(c=>c.id===data.selectedColumnId&&c.kind==='subject');}
-function columnFor(data,input){return input?resolveColumn(data,input):selected(data)?{item:selected(data)}:{error:'Select a subject first.'};}
-function entrySegments(body){return body.split(/\s*(?:,|\n|\band\b|\bnext\b|\.(?=\s|$))\s*/i).map(x=>x.trim()).filter(Boolean);}
-function parseEntrySegment(data,segment){if(/^roll\s+/i.test(segment)){const m=segment.match(/^roll\s+(\d+)\s+(.+)$/i);if(!m)return {error:`“${segment}” needs a roll and mark.`};const student=data.students.find(s=>s.roll===Number(m[1]));return student?{student,value:m[2]}:{error:`Roll ${m[1]} was not found.`};}
-  const words=segment.split(/\s+/);let choices=[];for(let k=1;k<words.length;k++){const name=words.slice(0,k).join(' '),value=words.slice(k).join(' '),found=resolveStudent(data,name);if(found.item){const parsed=parseMark(value,1000);choices.push({student:found.item,value,note:found.note,valid:!parsed.error,nameLength:k});}}
-  choices.sort((a,b)=>Number(b.valid)-Number(a.valid)||b.nameLength-a.nameLength);if(choices.length)return choices[0];
-  const m=segment.match(/^(.+?)\s+(\S+(?:\s+\S+)*)$/);return {error:m?resolveStudent(data,m[1]).error||`“${segment}” needs one mark.`:`“${segment}” needs a student and mark.`};
-}
-function expandEntrySegment(data,segment){const words=segment.split(/\s+/),out=[];let buffer=[];const numberWord=/^(?:\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|point|absent|empty|to|too|for|won|ate)$/i;for(const word of words){const candidate=parseEntrySegment(data,buffer.join(' '));const valid=candidate.student&&!parseMark(candidate.value,1000).error;const nextStudent=resolveStudent(data,word).item;if(buffer.length&&((valid&&!numberWord.test(word))||(nextStudent&&buffer.length>=2))){out.push(buffer.join(' '));buffer=[];}buffer.push(word);}if(buffer.length)out.push(buffer.join(' '));return out;}
-function planNameEntry(data,body){if(/\d,\d/.test(body))return reject('Joined numbers such as 15,18 are not accepted. Nothing changed.');const column=selected(data);if(!column)return reject('Select a subject first.');const segments=entrySegments(body).flatMap(segment=>expandEntrySegment(data,segment));if(!segments.length)return reject('No marks were heard.');const changes=[],problems=[],seen=new Set();for(const segment of segments){const item=parseEntrySegment(data,segment);if(item.error){problems.push(`${segment}: ${item.error}`);continue;}if(seen.has(item.student.id)){problems.push(`${segment}: student repeated in this batch.`);continue;}seen.add(item.student.id);const parsed=parseMark(item.value,column.max);if(parsed.error){problems.push(`${segment}: ${parsed.error}`);continue;}if(parsed.kind==='empty'){problems.push(`${segment}: empty leaves the cell unchanged.`);continue;}if(valueFor(item.student,column)!==''){problems.push(`${segment}: ${item.student.name} already has ${column.name}.`);continue;}changes.push({studentId:item.student.id,columnId:column.id,value:parsed.value,student:item.student.name,column:column.name,note:item.note});}
-  return changes.length?plan(data,`Preview ${changes.length} mark${changes.length===1?'':'s'} for ${column.name}.`,changes,problems):reject('No valid marks to confirm. Try Help.',problems);
+import {
+  addColumn, addRow, cloneTable, editableColumns, emptyTable, norm,
+  setCell, valueFor
+} from './model.js';
+import { parseCommand, parseFill, parseRows, resolveRow } from './parser.js';
+
+export function createSession(data = emptyTable()) {
+  return { data, undo: [] };
 }
 
-function parseValues(raw,max){
-  if(/\d,\d/.test(raw))return {error:'Joined numbers such as 15,18 need a space after the comma.'};
-  const groups=raw.split(',');if(groups.some(group=>!group.trim()))return {error:'A value is missing between commas.'};
-  const values=[];for(const group of groups){const words=group.trim().split(/\s+/).filter(Boolean);for(let i=0;i<words.length;){let chosen=null,length=0;for(let n=Math.min(7,words.length-i);n>=1;n--){const parsed=parseMark(words.slice(i,i+n).join(' '),max);if(!parsed.error){chosen=parsed;length=n;break;}}if(!chosen)return {error:parseMark(words[i],max).error};values.push(chosen);i+=length;}}if(!values.length)return {error:'No values were given.'};return {values};
+export function commitData(session, data) {
+  return { data, undo: [...session.undo.slice(-49), cloneTable(session.data)] };
 }
 
-function takeStudentPrefix(data,body){const words=body.trim().split(/\s+/);const choices=[];for(let n=1;n<words.length;n++){const found=resolveStudent(data,words.slice(0,n).join(' '));if(found.item)choices.push({...found,length:n});}choices.sort((a,b)=>{const penalty=x=>x.note&&/^(?:\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|absent|empty)$/i.test(words[x.length-1]);return Number(!!penalty(a))-Number(!!penalty(b))||b.length-a.length||Number(!!a.note)-Number(!!b.note);});if(choices.length){const chosen=choices[0];return {...chosen,rest:words.slice(chosen.length).join(' ')};}return {error:'Student name was not found or is ambiguous.'};}
-function takeColumnPrefix(data,body){const words=body.trim().split(/\s+/);const choices=[];for(let n=1;n<words.length;n++){const found=resolveColumn(data,words.slice(0,n).join(' '));if(found.item)choices.push({...found,length:n});}choices.sort((a,b)=>{const penalty=x=>x.note&&/^(?:\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine|ten|absent|empty)$/i.test(words[x.length-1]);return Number(!!penalty(a))-Number(!!penalty(b))||b.length-a.length||Number(!!a.note)-Number(!!b.note);});if(choices.length){const chosen=choices[0];return {...chosen,rest:words.slice(chosen.length).join(' ')};}return {error:'Column name was not found or is ambiguous.'};}
-function rowPlan(data,body){const found=takeStudentPrefix(data,body);if(found.error)return reject(found.error);const subjects=subjectColumns(data);if(!subjects.length)return reject('Add a subject first.');const parsed=parseValues(found.rest,1000);if(parsed.error)return reject(parsed.error);const start=data.students.findIndex(s=>s.id===found.item.id);const changes=[];for(let i=0;i<parsed.values.length;i++){const row=start+Math.floor(i/subjects.length),column=subjects[i%subjects.length],student=data.students[row];if(!student)return reject('Values go beyond the last student. Nothing changed.');const value=parsed.values[i];if(value.kind==='empty')continue;if(Number(value.value)>column.max)return reject(`${value.value} is above ${column.name} maximum ${column.max}. Nothing changed.`);if(valueFor(student,column)!=='')return reject(`${student.name} already has ${column.name}. Nothing changed.`);changes.push({studentId:student.id,columnId:column.id,value:value.value,student:student.name,column:column.name});}if(!changes.length)return reject('No values to save.');if(found.note)changes[0].note=found.note;const last=changes.at(-1);return plan(data,`Fill ${changes.length} mark(s).`,changes,[],`Ends at ${last.student}, ${last.column}.`);}
-function fillPlan(data,body){const from=body.match(/^(.*?)\s+from\s+(.+)$/i);const columnPart=from?from[1]:body;const found=from?resolveColumn(data,columnPart):takeColumnPrefix(data,columnPart);if(found.error)return reject(found.error);const column=found.item;if(column.kind!=='subject')return reject('Fill needs a subject column.');const rest=from?from[2]:found.rest;let start=0,valueText=rest,startingNote='';if(from){const student=takeStudentPrefix(data,rest);if(student.error)return reject(student.error);start=data.students.findIndex(s=>s.id===student.item.id);valueText=student.rest;startingNote=student.note||'';}const parsed=parseValues(valueText,column.max);if(parsed.error)return reject(parsed.error);const changes=[];for(let i=0;i<parsed.values.length;i++){const student=data.students[start+i];if(!student)return reject('Values go beyond the last student. Nothing changed.');const value=parsed.values[i];if(value.kind==='empty')continue;if(valueFor(student,column)!=='')return reject(`${student.name} already has ${column.name}. Nothing changed.`);changes.push({studentId:student.id,columnId:column.id,value:value.value,student:student.name,column:column.name});}if(!changes.length)return reject('No values to save.');if(found.note||startingNote)changes[0].note=[found.note,startingNote].filter(Boolean).join('; ');return plan(data,`Fill ${column.name} for ${changes.length} student(s).`,changes,[],`Ends at ${changes.at(-1).student}, ${column.name}.`);}
-function changePlan(data,cmd){const words=cmd.target.split(/\s+/);let choice=null;for(let n=words.length;n>=1;n--){const student=resolveStudent(data,words.slice(0,n).join(' '));if(!student.item)continue;const column=columnFor(data,words.slice(n).join(' '));if(column.item){choice={student,column};break;}}if(!choice)return reject('Student or column was not found, or is ambiguous.');const {student,column}=choice;if(['total','average','rank'].includes(column.item.kind))return reject('Calculated cells are read-only.');const value=norm(cmd.value)==='empty'?'':column.item.kind==='subject'?parseMark(cmd.value,column.item.max).value:cmd.value;if(value===undefined)return reject(parseMark(cmd.value,column.item.max).error);const d=cloneClass(data);setCell(d,student.item.id,column.item.id,value);return {...plan(d,`Change ${student.item.name}, ${column.item.name} to ${value||'empty'}.`,[{studentId:student.item.id,columnId:column.item.id,value:value||'empty',student:student.item.name,column:column.item.name,note:[student.note,column.note].filter(Boolean).join('; ')}]),nextData:d};}
+export function undoChange(session) {
+  if (!session.undo.length) return { ok: false, session, message: 'Nothing to undo.' };
+  return {
+    ok: true,
+    session: { data: session.undo.at(-1), undo: session.undo.slice(0, -1) },
+    message: 'Undid the last change.'
+  };
+}
 
-export function prepare(data,raw){const cmd=parseCommand(raw);if(cmd.type==='invalid')return reject(cmd.error);let d=cloneClass(data);try{
-  if(cmd.type==='help')return {ok:true,immediate:true,message:'Help is below the command field.'};
-  if(cmd.type==='undo')return {ok:true,immediate:true,undo:true,message:'Undo change.'};
-  if(cmd.type==='addStudents'){if(!cmd.names.length)return reject('Give at least one student name.');const changes=[];for(const name of cmd.names){if(d.students.length>=500)throw new Error('A class can have at most 500 students.');const student=addStudent(d,name);changes.push({studentId:student.id,student:student.name,value:'Added student'});}return {...plan(d,`Add ${changes.length} student${changes.length===1?'':'s'}.`,changes),nextData:d};}
-  if(cmd.type==='addSubject'){if(!cmd.max)return reject('What is the maximum for this subject? Say “out of N”.');const parsedMaximum=parseMark(cmd.max,1000);if(parsedMaximum.error||parsedMaximum.kind!=='value'||Number(parsedMaximum.value)<=0)return reject('Maximum must be above 0 and at most 1000.');const max=Number(parsedMaximum.value);const existing=d.columns.find(c=>norm(c.name)===norm(cmd.name));let column;if(existing){if(existing.kind!=='text')return reject('That column is not a text column.');const bad=d.students.filter(s=>{const v=s.cells[existing.id]??'';return v!==''&&v!=='Absent'&&!!parseMark(v,max).error;});if(bad.length)return reject('Cannot convert: invalid cells.',bad.map(s=>`${s.name}: ${s.cells[existing.id]}`));existing.kind='subject';existing.max=max;for(const student of d.students){const raw=student.cells[existing.id]??'';if(raw!==''&&raw!=='Absent')student.cells[existing.id]=parseMark(raw,max).value;}d.selectedColumnId=existing.id;column=existing;}else column=addColumn(d,cmd.name,'subject',max);return {...plan(d,`Add subject ${column.name} out of ${column.max}.`,[{columnId:column.id,column:column.name,value:`Subject out of ${column.max}`}]),nextData:d};}
-  if(cmd.type==='addText'||cmd.type==='addCalculated'){const kind=cmd.type==='addText'?'text':cmd.kind,name=cmd.type==='addText'?cmd.name:cmd.kind[0].toUpperCase()+cmd.kind.slice(1);const column=addColumn(d,name,kind);return {...plan(d,`Add ${column.name} column.`,[{columnId:column.id,column:column.name,value:'New column'}]),nextData:d};}
-  if(cmd.type==='select'){const found=resolveColumn(data,cmd.column);if(found.error)return reject(found.error);if(found.item.kind!=='subject')return reject('Select a subject column.');d.selectedColumnId=found.item.id;return {ok:true,immediate:true,nextData:d,message:`Selected ${found.item.name}.${found.note?` ${found.note}.`:''}`};}
-  if(cmd.type==='renameStudent'){const found=resolveStudent(data,cmd.student);if(found.error)return reject(found.error);const error=validateName(cmd.name,data.students.filter(s=>s.id!==found.item.id).map(s=>s.name),true);if(error)return reject(error);d.students.find(s=>s.id===found.item.id).name=cmd.name.trim();return {...plan(d,`Rename ${found.item.name} to ${cmd.name}.`,[{studentId:found.item.id,student:found.item.name,value:cmd.name,note:found.note}]),nextData:d};}
-  if(cmd.type==='row')return rowPlan(data,cmd.body);
-  if(cmd.type==='fill')return fillPlan(data,cmd.body);
-  if(cmd.type==='change')return changePlan(data,cmd);
-  if(cmd.type==='missing'||cmd.type==='readColumn'){const found=resolveColumn(data,cmd.column);if(found.error)return reject(found.error);const c=found.item;if(cmd.type==='missing'){if(c.kind!=='subject')return reject('Who is missing needs a subject column.');const blanks=data.students.filter(s=>valueFor(s,c)==='').map(s=>s.name),absent=data.students.filter(s=>valueFor(s,c)==='Absent').map(s=>s.name);return {ok:true,immediate:true,message:`${found.note?`${found.note}. `:''}${c.name}. Blank: ${blanks.join(', ')||'none'}. Absent: ${absent.join(', ')||'none'}.`};}const scores=calculated(data);return {ok:true,immediate:true,message:`${found.note?`${found.note}. `:''}${c.name}. ${data.students.map(s=>`${s.name}: ${displayValue(data,s,c,scores)||'blank'}`).join('; ')||'No students.'}`};}
-  if(cmd.type==='maybeNameEntry'||cmd.type==='nameEntry')return planNameEntry(data,cmd.body);
-  return reject('Command not ready yet. Try Help.');
- }catch(error){return reject(error.message);}}
-export function applyPlan(session,prepared){if(!prepared.ok||prepared.immediate)throw new Error('Nothing to confirm.');const d=prepared.nextData||cloneClass(session.data);if(!prepared.nextData)for(const change of prepared.changes)setCell(d,change.studentId,change.columnId,change.value);return commitData(session,d);}
-export function sampleSession(session){return commitData(session,sampleClass());}
+function columnByName(data, name) {
+  const column = data.columns.find(item => norm(item.name) === norm(name));
+  if (!column) throw new Error(`Column “${name}” was not found.`);
+  return column;
+}
+
+function changeCommand(data, target, raw) {
+  const words = target.split(/\s+/);
+  let selected;
+  for (let at = 1; at < words.length; at++) {
+    const rowName = words.slice(0, at).join(' ');
+    const columnName = words.slice(at).join(' ');
+    const row = resolveRow(data, rowName).row;
+    const column = data.columns.find(item => norm(item.name) === norm(columnName));
+    if (row && column) { selected = { row, column }; break; }
+  }
+  if (!selected) throw new Error('Row or column was not found or was ambiguous. Nothing changed.');
+  const value = /^(?:empty|skip)$/i.test(raw) ? '' : raw;
+  setCell(data, selected.row.id, selected.column.id, value);
+  return { rowId: selected.row.id, columnId: selected.column.id };
+}
+
+function rowLabel(data, row) {
+  const column = data.columns.find(item => item.kind === 'id' && row.cells[item.id])
+    ?? data.columns.find(item => item.kind === 'text' && row.cells[item.id]);
+  return column ? row.cells[column.id] : `row ${data.rows.findIndex(item => item.id === row.id) + 1}`;
+}
+
+export function execute(session, raw, options = {}) {
+  const command = parseCommand(raw);
+  if (command.type === 'undo') return undoChange(session);
+  if (command.type === 'help') return { ok: true, session, help: true, message: 'Help opened.' };
+  if (command.type === 'invalid') return { ok: false, session, message: 'Input not understood. Nothing changed.' };
+  const data = cloneTable(session.data);
+  try {
+    if (command.type === 'addColumn') {
+      const column = addColumn(data, command.name);
+      return { ok: true, session: commitData(session, data), message: `Added column ${column.name} · Undo`, changed: [] };
+    }
+    if (command.type === 'missing') {
+      const column = columnByName(data, command.column);
+      const missing = data.rows.filter(row => !valueFor(data, row, column)).map(row => rowLabel(data, row));
+      return { ok: true, session, message: `${column.name} missing: ${missing.join(', ') || 'none'}.` };
+    }
+    if (command.type === 'change') {
+      const changed = changeCommand(data, command.target, command.value);
+      return { ok: true, session: commitData(session, data), message: 'Changed one cell · Undo', changed: [changed] };
+    }
+    if (options.mode === 'fill') {
+      const column = data.columns.find(item => item.id === options.columnId);
+      if (!column) throw new Error('Choose a column to fill.');
+      const changes = parseFill(data, column, command.body, options.startRow ?? 0);
+      for (const change of changes) setCell(data, change.rowId, change.columnId, change.value);
+      return { ok: true, session: commitData(session, data), message: `Filled ${changes.length} cell${changes.length === 1 ? '' : 's'} · Undo`, changed: changes };
+    }
+    const rows = parseRows(data, command.body);
+    const changed = [];
+    for (let index = 0; index < rows.length; index++) {
+      const row = addRow(data);
+      for (const column of editableColumns(data)) {
+        const value = rows[index][column.id] ?? '';
+        try {
+          setCell(data, row.id, column.id, value);
+        } catch (error) {
+          throw new Error(`Row ${index + 1}, ${column.name}, “${value}”: ${error.message}`);
+        }
+        if (value) changed.push({ rowId: row.id, columnId: column.id });
+      }
+    }
+    return { ok: true, session: commitData(session, data), message: `Added ${rows.length} row${rows.length === 1 ? '' : 's'} · Undo`, changed };
+  } catch (error) {
+    return { ok: false, session, message: `${error.message} Nothing changed.` };
+  }
+}
