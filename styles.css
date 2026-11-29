@@ -39,3 +39,20 @@ main { padding: 12px; }
   .voice-actions { order: 3; flex-wrap: wrap; }
   #table-scroll { max-height: 48vh; }
 }
+.table-toolbar { flex-wrap: wrap; }
+.table-toolbar #add-row { background: #087c80; border-color: #087c80; color: white; font-weight: 700; }
+#clear-table, #column-delete, #data-table td:last-child button { color: #9b2e2b; border-color: #d9aca8; }
+#column-menu { margin-bottom: 10px; padding: 10px; border: 1px solid #a8c5c4; border-radius: 7px; background: #f4faf9; display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+#column-menu[hidden], #help-panel[hidden], #maximum-wrap[hidden] { display: none; }
+#column-menu label { display: flex; flex-direction: column; gap: 3px; font-size: .82rem; font-weight: 700; }
+#column-menu input { min-height: 36px; padding: 5px; border: 1px solid #8ca5a8; border-radius: 6px; }
+.column-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#column-menu[data-mode="add"] .column-actions button:not(#column-add):not(#column-cancel), #column-menu[data-mode="edit"] #column-add { display: none; }
+#data-table th { white-space: nowrap; }
+#data-table th span, #data-table th small { display: block; }
+#data-table th small { color: #5a7478; font-size: .72rem; font-weight: 500; text-transform: capitalize; }
+#data-table th button { float: right; min-height: 26px; padding: 1px 5px; margin-top: -26px; }
+#data-table td input { display: block; width: 100%; min-width: 70px; border: 2px solid #087c80; padding: 4px; }
+#data-table td:last-child button { min-height: 28px; padding: 2px 6px; font-size: .8rem; }
+#data-table th:last-child, #data-table td:last-child { min-width: 70px; width: 70px; }
+#data-table th:nth-last-child(2), #data-table td:nth-last-child(2) { min-width: 46px; width: 46px; }

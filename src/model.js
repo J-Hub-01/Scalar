@@ -52,8 +52,14 @@ export function addRow(data, values = {}) {
   if (data.rows.length >= 1000) throw new Error('The table can have at most 1000 rows.');
   const row = { id: data.nextRowId++, cells: {} };
   data.rows.push(row);
-  for (const [columnId, value] of Object.entries(values)) setCell(data, row.id, columnId, value);
-  return row;
+  try {
+    for (const [columnId, value] of Object.entries(values)) setCell(data, row.id, columnId, value);
+    return row;
+  } catch (error) {
+    data.rows.pop();
+    data.nextRowId--;
+    throw error;
+  }
 }
 
 export function valueFor(data, row, column) {
@@ -100,7 +106,7 @@ export function renameColumn(data, columnId, name) {
 export function retypeColumn(data, columnId, kind, max) {
   const column = data.columns.find(item => item.id === columnId);
   if (!column) throw new Error('Column not found.');
-  const replacement = { ...column, kind };
+  const replacement = { id: column.id, name: column.name, kind };
   if (max !== undefined) replacement.max = max;
   validateColumn(replacement);
   if (!EDITABLE.has(kind) && data.rows.some(row => row.cells[columnId])) throw new Error('Clear existing values before choosing a calculated or Serial type.');
@@ -153,4 +159,18 @@ export function calculated(data) {
     scores.get(row.id).rank = previous && scores.get(previous.id).total === scores.get(row.id).total ? scores.get(previous.id).rank : String(index + 1);
   });
   return scores;
+}
+
+export function sortRows(data, columnId, direction = 'asc') {
+  const column = data.columns.find(item => item.id === columnId);
+  if (!column) throw new Error('Column not found.');
+  const values = new Map(data.rows.map(row => [row.id, valueFor(data, row, column)]));
+  const factor = direction === 'desc' ? -1 : 1;
+  data.rows.sort((left, right) => {
+    const a = values.get(left.id), b = values.get(right.id);
+    if (a === '') return b === '' ? 0 : 1;
+    if (b === '') return -1;
+    if (['number', 'serial', 'total', 'average', 'rank'].includes(column.kind)) return factor * (Number(a) - Number(b));
+    return factor * a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  });
 }

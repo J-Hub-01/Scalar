@@ -1,9 +1,22 @@
-import {norm,validateMaximum} from './model.js';
-export const STORAGE_KEY='saymarks-class-v1';
-export function saveSaved(storage,data){try{storage.setItem(STORAGE_KEY,JSON.stringify(data));return true;}catch{return false;}}
-export function loadSaved(storage){try{const data=JSON.parse(storage.getItem(STORAGE_KEY));if(!data||!Array.isArray(data.columns)||!Array.isArray(data.students)||data.columns.length<2||data.columns.length>30||data.students.length>500)return null;
-  if(data.columns[0]?.kind!=='roll'||data.columns[1]?.kind!=='name')return null;
-  const columnIds=new Set(),columnNames=new Set(),calculated=new Set();for(const c of data.columns){if(typeof c.id!=='string'||typeof c.name!=='string'||!c.name.trim()||columnIds.has(c.id)||columnNames.has(norm(c.name))||!['roll','name','subject','text','total','average','rank'].includes(c.kind))return null;if(c.kind==='subject'&&validateMaximum(c.max)===null)return null;if(['total','average','rank'].includes(c.kind)){if(calculated.has(c.kind))return null;calculated.add(c.kind);}columnIds.add(c.id);columnNames.add(norm(c.name));}
-  const ids=new Set(),names=new Set(),rolls=new Set();for(const s of data.students){if(!Number.isSafeInteger(s.id)||s.id<1||ids.has(s.id)||!Number.isSafeInteger(s.roll)||s.roll<1||rolls.has(s.roll)||typeof s.name!=='string'||!s.name.trim()||/[\d,]/.test(s.name)||names.has(norm(s.name))||!s.cells||typeof s.cells!=='object')return null;ids.add(s.id);names.add(norm(s.name));rolls.add(s.roll);for(const [id,v] of Object.entries(s.cells)){const c=data.columns.find(c=>c.id===id);if(!c||!['text','subject'].includes(c.kind)||typeof v!=='string')return null;if(c.kind==='subject'&&v!==''&&v!=='Absent'&&(!/^\d+(?:\.\d{1,2})?$/.test(v)||Number(v)>c.max))return null;}}
-  if(!Number.isSafeInteger(data.nextColumnId)||!Number.isSafeInteger(data.nextStudentId)||!Number.isSafeInteger(data.nextRoll)||data.nextColumnId<1||data.nextStudentId<=Math.max(0,...ids)||data.nextRoll<=Math.max(0,...rolls))return null;if(data.selectedColumnId!==null&&!data.columns.some(c=>c.id===data.selectedColumnId&&c.kind==='subject'))return null;return data;
-}catch{return null;}}
+export const STORAGE_KEY = 'saymarks-table-v2';
+
+export function saveSession(storage, session) {
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(session));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadSession(storage) {
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const session = JSON.parse(raw);
+    if (!session || !session.data || !Array.isArray(session.data.columns) || !Array.isArray(session.data.rows) || !Array.isArray(session.undo)) return null;
+    return session;
+  } catch {
+    return null;
+  }
+}

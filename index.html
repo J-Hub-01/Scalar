@@ -22,7 +22,13 @@
     </section>
     <p id="message" role="status" aria-live="polite" aria-atomic="true"></p>
     <section class="table-section" aria-label="Data table">
-      <div class="table-toolbar"><button id="undo-change" type="button">Undo</button><button id="help-button" type="button" aria-expanded="false" aria-controls="help-panel">Help</button></div>
+      <div class="table-toolbar"><button id="add-row" type="button">+ Row</button><button id="add-column" type="button">+ Column</button><button id="undo-change" type="button">Undo</button><button id="clear-table" type="button">Clear table</button><button id="help-button" type="button" aria-expanded="false" aria-controls="help-panel">Help</button></div>
+      <section id="column-menu" hidden aria-label="Column settings">
+        <label>Column name <input id="column-name" type="text"></label>
+        <label>Type <select id="column-type"><option value="serial">Serial</option><option value="id">ID</option><option value="text">Text</option><option value="number">Number</option><option value="total">Total</option><option value="average">Average</option><option value="rank">Rank</option></select></label>
+        <label id="maximum-wrap">Maximum (optional) <input id="column-max" type="number" min="0.000001" step="any"></label>
+        <div class="column-actions"><button id="column-add" type="button">Add column</button><button id="column-save" type="button">Save column</button><button id="column-left" type="button">Move left</button><button id="column-right" type="button">Move right</button><button id="column-sort-asc" type="button">Sort A–Z</button><button id="column-sort-desc" type="button">Sort Z–A</button><button id="column-delete" type="button">Delete column</button><button id="column-cancel" type="button">Close</button></div>
+      </section>
       <div id="table-scroll"><table id="data-table"></table></div>
     </section>
     <section id="help-panel" hidden aria-label="Help"><h2>Help</h2><p>Add rows is the default mode. Speak values in column order. Commas, full stops, new lines, and “next” separate values. Use “empty” or “skip” for a blank cell.</p><p>Fill column: choose a column, then say “Om 15, Neha 18” or select a cell and say “15 18”.</p><p>Commands: Add column Remarks; Change Om Maths to 17; Who is missing in Maths; Undo; Help.</p></section>
