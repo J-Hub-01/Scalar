@@ -1,4 +1,4 @@
-import { commitData, createSession, execute, undoChange } from './engine.js';
+import { commitData, createSession, execute, pasteBlock, undoChange } from './engine.js';
 import {
   addColumn, addRow, calculated, cloneTable, deleteColumn, deleteRow,
   editableColumns, emptyTable, moveColumn, renameColumn, retypeColumn,
@@ -6,13 +6,14 @@ import {
 } from './model.js';
 import { setupSpeech } from './speech.js';
 import { exportCsv, importCsv } from './csv.js';
-import { loadSession, saveSession } from './storage.js';
+import { loadSessionReport, saveSession } from './storage.js';
 import { entryGuide } from './hint.js';
 
 const $ = id => document.getElementById(id);
 const field = $('command');
 const storage = (() => { try { return localStorage; } catch { return null; } })();
-let session = (storage && loadSession(storage)) || createSession();
+const storageReport = storage ? loadSessionReport(storage) : { session: null, damaged: false };
+let session = storageReport.session || createSession();
 let selected = null;
 let changed = [];
 let editing = null;
@@ -20,7 +21,8 @@ let menuColumnId = null;
 let lastApplied = null;
 
 function announce(message) { $('message').textContent = message; }
-function persist() { if (storage) saveSession(storage, session); }
+function persist() { return !storage || saveSession(storage, session); }
+function withSaveWarning(message, saved) { return saved ? message : `${message} Warning: this change could not be saved in this browser.`; }
 function mode() { return document.querySelector('input[name="mode"]:checked').value; }
 function cellNode(rowId, columnId) {
   return [...document.querySelectorAll('#data-table td[data-row-id]')].find(td =>
@@ -72,10 +74,10 @@ function moveSelection(rowDelta, columnDelta) {
 function commit(data, message, highlights = [], focusTarget = null) {
   session = commitData(session, data);
   changed = highlights;
-  persist();
+  const saved = persist();
   renderColumnSelect();
   renderTable();
-  announce(message);
+  announce(withSaveWarning(message, saved));
   const target = focusTarget || highlights.at(-1);
   if (target) selectCell(target.rowId, target.columnId);
 }
@@ -138,7 +140,29 @@ function beginEdit(td, initial = td.textContent, replace = false) {
 
 function onCellKey(event, td) {
   if (event.key === 'Enter') { event.preventDefault(); moveSelection(1, 0); return; }
-  if (event.key === 'Tab') { event.preventDefault(); moveSelection(0, event.shiftKey ? -1 : 1); return; }
+  if (event.key === 'Tab') {
+    const rowIndex = session.data.rows.findIndex(row => row.id === selected?.rowId);
+    const columnIndex = session.data.columns.findIndex(column => column.id === selected?.columnId);
+    const atStart = rowIndex === 0 && columnIndex === 0;
+    const atEnd = rowIndex === session.data.rows.length - 1 && columnIndex === session.data.columns.length - 1;
+    if (event.shiftKey && atStart || !event.shiftKey && atEnd) return;
+    event.preventDefault();
+    if (event.shiftKey && columnIndex === 0) selectCell(session.data.rows[rowIndex - 1].id, session.data.columns.at(-1).id);
+    else if (!event.shiftKey && columnIndex === session.data.columns.length - 1) selectCell(session.data.rows[rowIndex + 1].id, session.data.columns[0].id);
+    else moveSelection(0, event.shiftKey ? -1 : 1);
+    return;
+  }
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    event.preventDefault();
+    const data = cloneTable(session.data);
+    try {
+      const old = data.rows.find(row => row.id === selected.rowId).cells[selected.columnId] ?? '';
+      setCell(data, selected.rowId, selected.columnId, '');
+      if (old) commit(data, 'Cleared one cell · Undo', [{ ...selected }], selected);
+      else announce('Nothing changed.');
+    } catch { announce('Nothing changed.'); }
+    return;
+  }
   const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
   if (arrows[event.key]) { event.preventDefault(); moveSelection(...arrows[event.key]); return; }
   if (event.key === 'F2') { event.preventDefault(); beginEdit(td); return; }
@@ -153,10 +177,13 @@ function renderTable() {
   table.replaceChildren();
   const head = document.createElement('thead');
   const headerRow = document.createElement('tr');
+  const frozenEditable = editableColumns(session.data)[0]?.id;
   for (const column of session.data.columns) {
     const th = document.createElement('th');
     th.scope = 'col';
     th.dataset.kind = column.kind;
+    if (column.kind === 'serial') th.classList.add('frozen-serial');
+    if (column.id === frozenEditable) th.classList.add('frozen-first');
     const name = document.createElement('span');
     name.textContent = column.name;
     const type = document.createElement('small');
@@ -192,6 +219,8 @@ function renderTable() {
       td.tabIndex = 0;
       td.dataset.rowId = row.id;
       td.dataset.columnId = column.id;
+      if (column.kind === 'serial') td.classList.add('frozen-serial');
+      if (column.id === frozenEditable) td.classList.add('frozen-first');
       td.setAttribute('aria-label', `Row ${session.data.rows.indexOf(row) + 1}, ${column.name}, ${td.textContent || 'blank'}`);
       if (selected?.rowId === row.id && selected?.columnId === column.id) td.classList.add('selected');
       if (changed.some(item => item.rowId === row.id && item.columnId === column.id)) td.classList.add('changed');
@@ -228,6 +257,23 @@ $('data-table').addEventListener('pointerdown', event => {
   event.preventDefault();
   finishEdit(true, { rowId: Number(td.dataset.rowId), columnId: td.dataset.columnId });
 });
+$('data-table').addEventListener('paste', event => {
+  const td = event.target.closest('td[data-row-id]');
+  const text = event.clipboardData?.getData('text/plain') || '';
+  if (!td || !/[\t\n]/.test(text)) return;
+  event.preventDefault();
+  if (editing) finishEdit(false);
+  const result = pasteBlock(session, { rowId: Number(td.dataset.rowId), columnId: td.dataset.columnId }, text);
+  if (!result.ok) { announce(result.message); return; }
+  session = result.session;
+  changed = result.changed;
+  const saved = persist();
+  renderColumnSelect();
+  renderTable();
+  announce(withSaveWarning(result.message, saved));
+  const last = changed.at(-1);
+  if (last) selectCell(last.rowId, last.columnId);
+});
 
 function openColumnMenu(columnId) {
   menuColumnId = columnId;
@@ -237,12 +283,18 @@ function openColumnMenu(columnId) {
   $('column-name').value = column?.name || '';
   $('column-type').value = column?.kind || 'text';
   $('column-max').value = column?.max ?? '';
+  $('column-include').checked = column?.includeInTotal ?? column?.max !== undefined;
   syncMaximum();
   $('column-name').focus();
 }
 
 function closeColumnMenu() { $('column-menu').hidden = true; menuColumnId = null; }
-function syncMaximum() { $('maximum-wrap').hidden = $('column-type').value !== 'number'; }
+function syncMaximum() {
+  const isNumber = $('column-type').value === 'number';
+  $('maximum-wrap').hidden = !isNumber;
+  $('include-wrap').hidden = !isNumber;
+  if (isNumber && !menuColumnId) $('column-include').checked = Boolean($('column-max').value);
+}
 function columnAction(operation) {
   const data = cloneTable(session.data);
   try {
@@ -268,10 +320,10 @@ function apply() {
   lastApplied = null;
   field.value = '';
   speech.syncField();
-  persist();
+  const saved = persist();
   renderColumnSelect();
   renderTable();
-  announce(result.message);
+  announce(withSaveWarning(result.message, saved));
   if (changed.length) selectCell(changed.at(-1).rowId, changed.at(-1).columnId, false);
   field.focus();
 }
@@ -291,10 +343,10 @@ $('undo-change').addEventListener('click', () => {
   const result = undoChange(session);
   session = result.session;
   changed = [];
-  persist();
+  const saved = persist();
   renderColumnSelect();
   renderTable();
-  announce(result.message);
+  announce(withSaveWarning(result.message, saved));
   $('undo-change').focus();
 });
 $('add-row').addEventListener('click', () => {
@@ -305,11 +357,17 @@ $('add-row').addEventListener('click', () => {
 });
 $('add-column').addEventListener('click', () => openColumnMenu(null));
 $('column-type').addEventListener('change', syncMaximum);
-$('column-add').addEventListener('click', () => columnAction(data => addColumn(data, $('column-name').value, $('column-type').value, $('column-max').value || undefined)));
+$('column-max').addEventListener('input', () => { if (!menuColumnId) $('column-include').checked = Boolean($('column-max').value); });
+$('column-add').addEventListener('click', () => columnAction(data => addColumn(data, $('column-name').value, $('column-type').value, $('column-max').value || undefined, $('column-type').value === 'number' ? $('column-include').checked : undefined)));
 $('column-save').addEventListener('click', () => columnAction(data => {
   renameColumn(data, menuColumnId, $('column-name').value);
-  retypeColumn(data, menuColumnId, $('column-type').value, $('column-max').value || undefined);
+  retypeColumn(data, menuColumnId, $('column-type').value, $('column-max').value || undefined, $('column-type').value === 'number' ? $('column-include').checked : undefined);
 }));
+$('column-menu').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.target.tagName === 'BUTTON') return;
+  event.preventDefault();
+  $('column-menu').dataset.mode === 'add' ? $('column-add').click() : $('column-save').click();
+});
 $('column-left').addEventListener('click', () => columnAction(data => moveColumn(data, menuColumnId, -1)));
 $('column-right').addEventListener('click', () => columnAction(data => moveColumn(data, menuColumnId, 1)));
 $('column-sort-asc').addEventListener('click', () => columnAction(data => sortRows(data, menuColumnId, 'asc')));
@@ -366,3 +424,4 @@ document.addEventListener('pointerdown', event => {
 });
 renderColumnSelect();
 renderTable();
+if (storageReport.damaged) announce('Saved data was damaged. A copy was kept in this browser; starting a blank table.');

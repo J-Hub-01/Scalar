@@ -37,12 +37,15 @@ export function validateColumn(column) {
   } else {
     delete column.max;
   }
+  if (column.kind === 'number') column.includeInTotal = column.includeInTotal ?? column.max !== undefined;
+  else delete column.includeInTotal;
 }
 
-export function addColumn(data, name, kind = 'text', max) {
+export function addColumn(data, name, kind = 'text', max, includeInTotal) {
   if (data.columns.length >= 50) throw new Error('The table can have at most 50 columns.');
   const column = { id: `c${data.nextColumnId++}`, name: requireName(data, name), kind };
   if (max !== undefined) column.max = max;
+  if (includeInTotal !== undefined) column.includeInTotal = includeInTotal;
   validateColumn(column);
   data.columns.push(column);
   return column;
@@ -104,11 +107,12 @@ export function renameColumn(data, columnId, name) {
   column.name = requireName(data, name, column.id);
 }
 
-export function retypeColumn(data, columnId, kind, max) {
+export function retypeColumn(data, columnId, kind, max, includeInTotal) {
   const column = data.columns.find(item => item.id === columnId);
   if (!column) throw new Error('Column not found.');
   const replacement = { id: column.id, name: column.name, kind };
   if (max !== undefined) replacement.max = max;
+  if (includeInTotal !== undefined) replacement.includeInTotal = includeInTotal;
   validateColumn(replacement);
   if (!EDITABLE.has(kind) && data.rows.some(row => row.cells[columnId])) throw new Error('Clear existing values before choosing a calculated or Serial type.');
   const trial = cloneTable(data);
@@ -143,18 +147,19 @@ export function deleteRow(data, rowId) {
 }
 
 export function calculated(data) {
-  const columns = numberColumns(data);
+  const columns = numberColumns(data).filter(column => column.includeInTotal ?? column.max !== undefined);
   const scores = new Map();
   for (const row of data.rows) {
     const values = columns.map(column => row.cells[column.id]).filter(value => value !== undefined && value !== '' && value !== 'Absent');
     const total = values.length ? values.reduce((sum, value) => sum + Number(value), 0) : null;
+    const complete = columns.length > 0 && values.length === columns.length;
     scores.set(row.id, {
       total: total === null ? '' : String(Number(total.toFixed(6))),
-      average: total === null ? '' : String(Number((total / values.length).toFixed(2))),
+      average: !complete ? '' : String(Number((total / values.length).toFixed(2))),
       rank: ''
     });
   }
-  const sorted = data.rows.filter(row => scores.get(row.id).total !== '').sort((a, b) => Number(scores.get(b.id).total) - Number(scores.get(a.id).total));
+  const sorted = data.rows.filter(row => scores.get(row.id).average !== '').sort((a, b) => Number(scores.get(b.id).total) - Number(scores.get(a.id).total));
   sorted.forEach((row, index) => {
     const previous = sorted[index - 1];
     scores.get(row.id).rank = previous && scores.get(previous.id).total === scores.get(row.id).total ? scores.get(previous.id).rank : String(index + 1);

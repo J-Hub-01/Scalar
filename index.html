@@ -27,6 +27,7 @@
         <label>Column name <input id="column-name" type="text"></label>
         <label>Type <select id="column-type"><option value="serial">Serial</option><option value="id">ID</option><option value="text">Text</option><option value="number">Number</option><option value="total">Total</option><option value="average">Average</option><option value="rank">Rank</option></select></label>
         <label id="maximum-wrap">Maximum (optional) <input id="column-max" type="number" min="0.000001" step="any"></label>
+        <label id="include-wrap"><input id="column-include" type="checkbox"> Include in total</label>
         <div class="column-actions"><button id="column-add" type="button">Add column</button><button id="column-save" type="button">Save column</button><button id="column-left" type="button">Move left</button><button id="column-right" type="button">Move right</button><button id="column-sort-asc" type="button">Sort A–Z</button><button id="column-sort-desc" type="button">Sort Z–A</button><button id="column-delete" type="button">Delete column</button><button id="column-cancel" type="button">Close</button></div>
       </section>
       <div id="table-scroll"><table id="data-table"></table></div>

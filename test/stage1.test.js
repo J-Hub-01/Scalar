@@ -143,7 +143,7 @@ test('columns can be renamed, retyped if values fit, moved and deleted', () => {
 test('IDs preserve leading zeros and remain unique; calculated columns derive values', () => {
   const data = emptyTable();
   const id = addColumn(data, 'Code', 'id');
-  const number = addColumn(data, 'Score', 'number');
+  const number = addColumn(data, 'Score', 'number', undefined, true);
   const a = addRow(data, { [id.id]: 'E001', [number.id]: '20' });
   assert.throws(() => addRow(data, { [id.id]: 'e001' }));
   assert.equal(a.cells[id.id], 'E001');
@@ -163,8 +163,8 @@ test('adjacent Text values work with separators and serial cells stay read-only'
 
 test('Total, Average and Rank calculate from Number columns', () => {
   const data = emptyTable();
-  const maths = addColumn(data, 'Maths', 'number');
-  const science = addColumn(data, 'Science', 'number');
+  const maths = addColumn(data, 'Maths', 'number', undefined, true);
+  const science = addColumn(data, 'Science', 'number', undefined, true);
   const total = addColumn(data, 'Total', 'total');
   const average = addColumn(data, 'Average', 'average');
   const rank = addColumn(data, 'Rank', 'rank');

@@ -27,9 +27,9 @@ function validTable(data) {
     for (const [id, value] of Object.entries(row.cells)) {
       const column = data.columns.find(item => item.id === id);
       if (!column || !['id', 'text', 'number'].includes(column.kind) || typeof value !== 'string') return false;
-      if (column.kind === 'number' && (!/^\d+(?:\.\d+)?$/.test(value) || column.max !== undefined && Number(value) > column.max)) return false;
+      if (column.kind === 'number' && (value !== 'Absent' && !/^\d+(?:\.\d+)?$/.test(value) || column.max !== undefined && Number(value) > column.max)) return false;
       if (column.kind === 'id') {
-        if (!/^[\p{L}\p{N}]+$/u.test(value) || idValues.get(id).has(norm(value))) return false;
+        if (!/^[\p{L}\p{N}\/-]+$/u.test(value) || idValues.get(id).has(norm(value))) return false;
         idValues.get(id).add(norm(value));
       }
     }
@@ -77,21 +77,28 @@ export function saveSession(storage, session) {
   } catch { return false; }
 }
 
-export function loadSession(storage) {
+export function loadSessionReport(storage) {
   try {
     const current = storage.getItem(STORAGE_KEY);
     if (current) {
-      const session = JSON.parse(current);
-      if (!session || !validTable(session.data) || !Array.isArray(session.undo)
-          || session.undo.length > 50 || !session.undo.every(validTable)) return null;
-      return session;
+      try {
+        const session = JSON.parse(current);
+        if (!session || !validTable(session.data) || !Array.isArray(session.undo)
+            || session.undo.length > 50 || !session.undo.every(validTable)) throw new Error('Invalid saved table');
+        return { session, damaged: false };
+      } catch {
+        try { storage.setItem(`${STORAGE_KEY}-damaged`, current); } catch { /* Preserve the original key. */ }
+        return { session: null, damaged: true };
+      }
     }
     const old = storage.getItem(OLD_KEY);
-    if (!old) return null;
+    if (!old) return { session: null, damaged: false };
     const data = migrateOld(JSON.parse(old));
-    if (!data) return null;
+    if (!data) return { session: null, damaged: true };
     const session = { data, undo: [] };
     saveSession(storage, session);
-    return session;
-  } catch { return null; }
+    return { session, damaged: false };
+  } catch { return { session: null, damaged: true }; }
 }
+
+export function loadSession(storage) { return loadSessionReport(storage).session; }

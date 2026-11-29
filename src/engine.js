@@ -21,6 +21,31 @@ export function undoChange(session) {
   };
 }
 
+export function pasteBlock(session, selected, text) {
+  const data = cloneTable(session.data);
+  const rowStart = data.rows.findIndex(row => row.id === selected?.rowId);
+  const columnStart = data.columns.findIndex(column => column.id === selected?.columnId);
+  if (rowStart < 0 || columnStart < 0) return { ok: false, session, message: 'Select a cell before pasting. Nothing changed.' };
+  const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+  const changed = [];
+  try {
+    for (let r = 0; r < lines.length; r++) {
+      const cells = lines[r].split('\t');
+      const row = data.rows[rowStart + r] ?? addRow(data);
+      for (let c = 0; c < cells.length; c++) {
+        const column = data.columns[columnStart + c];
+        if (!column) throw new Error(`Row ${r + 1}, column ${c + 1}: outside the table.`);
+        try { setCell(data, row.id, column.id, cells[c]); }
+        catch (error) { throw new Error(`Row ${r + 1}, ${column.name}, “${cells[c]}”: ${error.message}`); }
+        changed.push({ rowId: row.id, columnId: column.id });
+      }
+    }
+    return { ok: true, session: commitData(session, data), message: `Pasted ${changed.length} cells · Undo`, changed };
+  } catch (error) {
+    return { ok: false, session, message: `${error.message} Nothing changed.` };
+  }
+}
+
 function columnByName(data, name) {
   const column = data.columns.find(item => norm(item.name) === norm(name));
   if (!column) throw new Error(`Column “${name}” was not found.`);

@@ -64,7 +64,13 @@ main { height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 8
 #data-table th:last-child, #data-table td:last-child { min-width: 65px; width: 65px; }
 #data-table th:nth-last-child(2), #data-table td:nth-last-child(2) { min-width: 42px; width: 42px; }
 #column-menu { position: absolute; z-index: 8; right: 9px; top: 48px; width: min(680px, calc(100% - 18px)); max-height: min(66vh, 450px); overflow: auto; display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 12px; border: 1px solid #8fb7b6; border-radius: 8px; background: #fff; box-shadow: 0 10px 30px #153e3e30; }
-#column-menu[hidden], #help-panel[hidden], #maximum-wrap[hidden] { display: none; }
+#column-menu[hidden], #help-panel[hidden], #maximum-wrap[hidden], #include-wrap[hidden] { display: none; }
+#include-wrap { align-self: center; flex-direction: row !important; align-items: center; }
+#include-wrap input { min-height: auto !important; }
+#data-table .frozen-serial { position: sticky; left: 0; min-width: 66px; width: 66px; max-width: 66px; z-index: 3; background: #edf6f5; }
+#data-table .frozen-first { position: sticky; left: 66px; z-index: 3; background: #fff; }
+#data-table th.frozen-serial, #data-table th.frozen-first { z-index: 5; background: #e8f2f1; }
+#data-table tbody tr:nth-child(even) .frozen-first { background: #f7faf9; }
 #column-menu label { display: flex; flex-direction: column; gap: 3px; font-size: .8rem; font-weight: 700; }
 #column-menu input { min-height: 34px; padding: 5px; border: 1px solid #91a9aa; border-radius: 6px; }
 .column-actions { display: flex; flex-wrap: wrap; gap: 6px; }
