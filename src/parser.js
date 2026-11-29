@@ -14,8 +14,12 @@ export function parseMark(raw,max=1000) {
     if(words.some(w=>SOUNDS.has(w))) return {error:`Heard “${raw.trim()}”; sound-alike number words are not accepted.`};
     const point=words.indexOf('point');
     const whole=point<0?words:words.slice(0,point);
-    if((!whole.length&&point<0)||whole.length>2) return {error:`“${raw.trim()}” is not one mark.`};
-    let base=whole.length===0?0:whole.length===1?(ONES[whole[0]]??TENS[whole[0]]):TENS[whole[0]]!==undefined&&ONES[whole[1]]>0&&ONES[whole[1]]<10?TENS[whole[0]]+ONES[whole[1]]:undefined;
+    if(!whole.length&&point<0) return {error:`“${raw.trim()}” is not one mark.`};
+    const small=parts=>{if(!parts.length)return 0;if(parts.length===1)return ONES[parts[0]]??TENS[parts[0]];if(parts.length===2&&TENS[parts[0]]!==undefined&&ONES[parts[1]]>0&&ONES[parts[1]]<10)return TENS[parts[0]]+ONES[parts[1]];return undefined;};
+    let base;
+    if(whole.length===2&&ONES[whole[0]]>0&&ONES[whole[0]]<10&&whole[1]==='thousand')base=ONES[whole[0]]*1000;
+    else if(whole.length>=2&&ONES[whole[0]]>0&&ONES[whole[0]]<10&&whole[1]==='hundred'){const rest=whole.slice(2).filter(w=>w!=='and');const remainder=small(rest);base=remainder===undefined?undefined:ONES[whole[0]]*100+remainder;}
+    else base=small(whole);
     if(base===undefined) return {error:`“${raw.trim()}” is not a valid number.`};
     if(point>=0){const digits=words.slice(point+1);if(!digits.length||digits.length>2||digits.some(w=>ONES[w]===undefined||ONES[w]>9))return {error:`“${raw.trim()}” needs one or two decimal digits.`};base+=Number(`0.${digits.map(w=>ONES[w]).join('')}`);}
     n=base;
@@ -41,6 +45,7 @@ export function parseCommand(raw) {
   if((m=text.match(/^change\s+(.+?)\s+to\s+(.+)$/i)))return {type:'change',target:m[1],value:m[2]};
   if((m=text.match(/^row\s+(.+)$/i)))return {type:'row',body:m[1]};
   if((m=text.match(/^fill\s+(.+)$/i)))return {type:'fill',body:m[1]};
+  if(/^(?:delete|remove|clear|erase|edit|update|replace)\b/i.test(text))return {type:'invalid',error:'Command not understood. Try Help.'};
   if(/^roll\s+/i.test(text))return {type:'nameEntry',body:text};
   return {type:'maybeNameEntry',body:text};
 }
