@@ -43,7 +43,7 @@ test('Live listen continues after a pause and keeps final words delivered after 
   assert.equal(app.field.value, '');
 });
 
-test('Undo text ignores stale paste after typing and never erases manually typed words', () => {
+test('Undo text restores the latest paste or multi-character typing, not stale text', () => {
   const app = setup();
   app.field.value = 'typed';
   app.fieldEvents.get('input')({ inputType: 'insertText' });
@@ -56,7 +56,7 @@ test('Undo text ignores stale paste after typing and never erases manually typed
   app.field.value = 'typed pasted more';
   app.fieldEvents.get('input')({ inputType: 'insertText' });
   app.speech.undoText();
-  assert.equal(app.field.value, 'typed pasted more');
+  assert.equal(app.field.value, 'typed pasted');
 });
 
 test('manual input while listening stops recognition without erasing typed text', () => {
@@ -67,4 +67,20 @@ test('manual input while listening stops recognition without erasing typed text'
   assert.equal(app.instances[0].aborted, true);
   assert.equal(app.field.value, 'Manually typed');
   assert.equal(app.speech.listening(), false);
+});
+
+test('no-speech pauses restart listening until Stop; multi-character typing has one Undo text', () => {
+  const app = setup();
+  app.buttonEvents.get('click')();
+  app.instances[0].onerror({ error: 'no-speech' });
+  app.instances[0].onend();
+  assert.equal(app.instances.length, 2);
+  assert.equal(app.speech.listening(), true);
+  app.speech.stop();
+  app.instances[1].onend();
+  assert.equal(app.speech.listening(), false);
+  app.field.value = 'Neha';
+  app.fieldEvents.get('input')({ inputType: 'insertText', data: 'Neha' });
+  app.speech.undoText();
+  assert.equal(app.field.value, '');
 });

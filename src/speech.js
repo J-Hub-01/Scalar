@@ -33,7 +33,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
       onTextChange();
     };
     recognition.onerror = event => {
-      if (active !== attempt) return;
+      if (active !== attempt || event.error === 'no-speech') return;
       finish(attempt, `Listening stopped: ${event.error || 'recognition error'}.`);
     };
     recognition.onend = () => {
@@ -78,7 +78,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
       (button.querySelector('.button-label') || button).textContent = 'Live listen';
       announce('Listening stopped: other input detected.');
     }
-    if (event.inputType === 'insertFromPaste' || event.inputType === 'insertReplacementText') insertion = lastValue;
+    if (event.inputType === 'insertFromPaste' || event.inputType === 'insertReplacementText' || event.inputType === 'insertText' && (event.data?.length > 1 || field.value.length - lastValue.length > 1)) insertion = lastValue;
     else insertion = null;
     lastValue = field.value;
     onTextChange();

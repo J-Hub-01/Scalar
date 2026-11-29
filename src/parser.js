@@ -36,22 +36,28 @@ export function parseNumber(raw, max) {
 }
 
 export const isBlankWord = word => /^(?:empty|skip)$/i.test(word);
-const isId = word => /^[\p{L}\p{N}]*\d[\p{L}\p{N}]*$/u.test(word);
+const isId = word => /^(?=.*\d)[\p{L}\p{N}\/-]+$/u.test(word);
 const isLetter = word => /^\p{L}$/u.test(word);
 
 function splitParts(raw) {
   return String(raw).replace(/\r\n?/g, '\n').split(/(,|\n|\.(?=\s|$)|\bnext\b)/g).map(value => value.trim()).filter(Boolean);
 }
 
-function takeId(words) {
+function takeId(words, nextColumn) {
   if (isBlankWord(words[0])) return { value: '', count: 1 };
-  if (isLetter(words[0]) && /^\d+$/.test(words[1] ?? '')) return { value: words[0] + words[1], count: 2 };
+  if (isLetter(words[0]) && /^\d+$/.test(words[1] ?? '')) {
+    if (nextColumn?.kind !== 'text') return { error: 'A split ID needs a following Text column to mark its end.' };
+    let count = 2;
+    while (/^\d+$/.test(words[count] ?? '')) count++;
+    return { value: words.slice(0, count).join(''), count };
+  }
   if (isId(words[0])) return { value: words[0], count: 1 };
   return null;
 }
 
 function takeNumber(words, max) {
   if (isBlankWord(words[0])) return { value: '', count: 1 };
+  if (/^absent$/i.test(words[0])) return { value: 'Absent', count: 1 };
   for (let count = Math.min(words.length, 8); count >= 1; count--) {
     const phrase = words.slice(0, count).join(' ');
     const value = parseNumber(phrase);
@@ -123,7 +129,7 @@ export function parseRows(data, raw) {
       const column = columns[index];
       const rest = words.slice(pos);
       const nextColumn = columns[index + 1];
-      const taken = column.kind === 'id' ? takeId(rest) : column.kind === 'number' ? takeNumber(rest, column.max) : takeText(rest, nextColumn, columns[0], separated, preceded);
+      const taken = column.kind === 'id' ? takeId(rest, nextColumn) : column.kind === 'number' ? takeNumber(rest, column.max) : takeText(rest, nextColumn, columns[0], separated, preceded);
       if (taken?.error) throw new Error(`Row ${rows.length + 1}, ${column.name}: ${taken.error}`);
       if (!taken || !taken.count) throw new Error(`Row ${rows.length + 1}, ${column.name}, “${rest.join(' ')}”: cannot read this value; use separators if values are adjacent text.`);
       current[column.id] = taken.value;
@@ -166,9 +172,18 @@ export function parseFill(data, column, raw, startRow = 0) {
   if (!['id', 'text', 'number'].includes(column.kind)) throw new Error(`${column.name} is read-only.`);
   const pieces = splitParts(raw).filter(piece => ![',', '.', '\n', 'next'].includes(piece));
   if (!pieces.length) throw new Error('Enter values to fill.');
+  if (pieces.length > 1 && pieces.some(piece => /^\d+\s+\d+$/.test(piece))) {
+    throw new Error('A group of two numbers is ambiguous. Separate row names and values clearly.');
+  }
+  const groups = [];
+  for (let index = 0; index < pieces.length; index++) {
+    if (resolveRow(data, pieces[index]).row && index + 1 < pieces.length) {
+      groups.push(`${pieces[index]} ${pieces[++index]}`);
+    } else groups.push(pieces[index]);
+  }
   const changes = [];
   let cursor = startRow;
-  for (const piece of pieces) {
+  for (const piece of groups) {
     const words = piece.split(/\s+/).filter(Boolean);
     let pos = 0;
     while (pos < words.length) {
@@ -180,7 +195,7 @@ export function parseFill(data, column, raw, startRow = 0) {
       }
       if (found) { cursor = data.rows.findIndex(row => row.id === found.id); pos += nameCount; }
       const rest = words.slice(pos);
-      const taken = column.kind === 'number' ? takeNumber(rest, column.max) : column.kind === 'id' ? takeId(rest) : { value: rest.join(' '), count: rest.length };
+      const taken = column.kind === 'number' ? takeNumber(rest, column.max) : column.kind === 'id' ? takeId(rest, null) : { value: rest.join(' '), count: rest.length };
       if (taken?.error) throw new Error(`Row ${cursor + 1}, ${column.name}: ${taken.error}`);
       if (!taken || !taken.count) {
         const name = words.slice(pos, -1).join(' ');
@@ -204,7 +219,10 @@ export function parseCommand(raw) {
   if (/^undo$/i.test(text)) return { type: 'undo' };
   if (/^help$/i.test(text)) return { type: 'help' };
   if ((match = /^who\s+is\s+missing\s+in\s+(.+)$/i.exec(text))) return { type: 'missing', column: match[1] };
-  if ((match = /^add\s+column\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1] };
+  if ((match = /^add\s+(total|average|rank)\s+column$/i.exec(text))) return { type: 'addCalculated', kind: match[1].toLowerCase() };
+  if ((match = /^add\s+column\s+(.+?)\s+out\s+of\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'number', max: match[2] };
+  if ((match = /^add\s+column\s+(.+?)\s+number$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'number' };
+  if ((match = /^add\s+column\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'text' };
   if ((match = /^change\s+(.+?)\s+to\s+(.+)$/i.exec(text))) return { type: 'change', target: match[1], value: match[2] };
   if (/^(?:add|delete|remove|rename|read|select|sort|clear|undo|change|show|help|erase|move)\b/i.test(text)) return { type: 'invalid' };
   return { type: 'entry', body: text };

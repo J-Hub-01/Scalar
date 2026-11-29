@@ -72,11 +72,12 @@ export function normalizeValue(column, raw) {
   const value = String(raw ?? '').trim().replace(/\s+/g, ' ');
   if (value === '') return '';
   if (column.kind === 'id') {
-    if (!/^[\p{L}\p{N}]+$/u.test(value)) throw new Error('ID must contain only letters and digits.');
+    if (!/^[\p{L}\p{N}\/-]+$/u.test(value)) throw new Error('ID must contain only letters, digits, hyphens or slashes.');
     return value;
   }
   if (column.kind === 'text') return value;
   if (column.kind === 'number') {
+    if (norm(value) === 'absent') return 'Absent';
     if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('Number must be one complete non-negative value.');
     if (column.max !== undefined && Number(value) > column.max) throw new Error(`Number exceeds maximum ${column.max}.`);
     return value;
@@ -145,7 +146,7 @@ export function calculated(data) {
   const columns = numberColumns(data);
   const scores = new Map();
   for (const row of data.rows) {
-    const values = columns.map(column => row.cells[column.id]).filter(value => value !== undefined && value !== '');
+    const values = columns.map(column => row.cells[column.id]).filter(value => value !== undefined && value !== '' && value !== 'Absent');
     const total = values.length ? values.reduce((sum, value) => sum + Number(value), 0) : null;
     scores.set(row.id, {
       total: total === null ? '' : String(Number(total.toFixed(6))),

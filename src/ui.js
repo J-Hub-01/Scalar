@@ -7,6 +7,7 @@ import {
 import { setupSpeech } from './speech.js';
 import { exportCsv, importCsv } from './csv.js';
 import { loadSession, saveSession } from './storage.js';
+import { entryGuide } from './hint.js';
 
 const $ = id => document.getElementById(id);
 const field = $('command');
@@ -38,13 +39,9 @@ function selectCell(rowId, columnId, focus = true) {
 }
 
 function renderHint() {
-  const columns = editableColumns(session.data);
-  const selectedColumn = session.data.columns.find(column => column.id === $('fill-column').value);
-  const order = columns.map(column => column.name).join(' → ') || 'none';
-  const index = selected ? session.data.rows.findIndex(row => row.id === selected.rowId) : -1;
-  $('next-hint').textContent = mode() === 'rows'
-    ? `Column order: ${order}. Next value: ${columns[0]?.name || 'add a column'} in a new row.`
-    : `Fill ${selectedColumn?.name || 'choose a column'} from ${index >= 0 ? `row ${index + 1}` : 'the first row'}.`;
+  const guide = entryGuide(session.data, mode(), $('fill-column').value, selected);
+  $('next-hint').textContent = guide.hint;
+  field.placeholder = guide.placeholder;
   $('fill-column').hidden = mode() !== 'fill';
   document.querySelector('label[for="fill-column"]').hidden = mode() !== 'fill';
 }
@@ -262,7 +259,7 @@ function apply() {
   const result = execute(session, field.value, {
     mode: mode() === 'fill' ? 'fill' : 'rows',
     columnId: $('fill-column').value,
-    startRow: selected ? session.data.rows.findIndex(row => row.id === selected.rowId) : 0
+    selectedCell: selected
   });
   if (result.help) { showHelp(); announce(result.message); return; }
   if (!result.ok) { announce(result.message); field.focus(); return; }

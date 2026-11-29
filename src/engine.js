@@ -2,7 +2,7 @@ import {
   addColumn, addRow, cloneTable, editableColumns, emptyTable, norm,
   setCell, valueFor
 } from './model.js';
-import { parseCommand, parseFill, parseRows, resolveRow } from './parser.js';
+import { parseCommand, parseFill, parseNumber, parseRows, resolveRow } from './parser.js';
 
 export function createSession(data = emptyTable()) {
   return { data, undo: [] };
@@ -38,7 +38,10 @@ function changeCommand(data, target, raw) {
     if (row && column) { selected = { row, column }; break; }
   }
   if (!selected) throw new Error('Row or column was not found or was ambiguous. Nothing changed.');
-  const value = /^(?:empty|skip)$/i.test(raw) ? '' : raw;
+  const value = /^(?:empty|skip)$/i.test(raw) ? '' : selected.column.kind === 'number'
+    ? /^absent$/i.test(raw) ? 'Absent' : parseNumber(raw, selected.column.max)
+    : raw;
+  if (value === null) throw new Error(`“${raw}” is not one valid value for ${selected.column.name}.`);
   setCell(data, selected.row.id, selected.column.id, value);
   return { rowId: selected.row.id, columnId: selected.column.id };
 }
@@ -56,8 +59,12 @@ export function execute(session, raw, options = {}) {
   if (command.type === 'invalid') return { ok: false, session, message: 'Input not understood. Nothing changed.' };
   const data = cloneTable(session.data);
   try {
-    if (command.type === 'addColumn') {
-      const column = addColumn(data, command.name);
+    if (command.type === 'addColumn' || command.type === 'addCalculated') {
+      const kind = command.type === 'addCalculated' ? command.kind : command.kind;
+      const name = command.type === 'addCalculated' ? kind[0].toUpperCase() + kind.slice(1) : command.name;
+      const max = command.max === undefined ? undefined : parseNumber(command.max);
+      if (command.max !== undefined && (max === null || Number(max) <= 0)) throw new Error('Maximum must be a positive number.');
+      const column = addColumn(data, name, kind, max);
       return { ok: true, session: commitData(session, data), message: `Added column ${column.name} · Undo`, changed: [] };
     }
     if (command.type === 'missing') {
@@ -72,14 +79,19 @@ export function execute(session, raw, options = {}) {
     if (options.mode === 'fill') {
       const column = data.columns.find(item => item.id === options.columnId);
       if (!column) throw new Error('Choose a column to fill.');
-      const changes = parseFill(data, column, command.body, options.startRow ?? 0);
+      const selectedIndex = options.selectedCell?.columnId === column.id
+        ? data.rows.findIndex(row => row.id === options.selectedCell.rowId && !row.cells[column.id]) : -1;
+      const firstEmpty = data.rows.findIndex(row => !row.cells[column.id]);
+      const startRow = selectedIndex >= 0 ? selectedIndex : firstEmpty;
+      const changes = parseFill(data, column, command.body, startRow);
       for (const change of changes) setCell(data, change.rowId, change.columnId, change.value);
       return { ok: true, session: commitData(session, data), message: `Filled ${changes.length} cell${changes.length === 1 ? '' : 's'} · Undo`, changed: changes };
     }
     const rows = parseRows(data, command.body);
     const changed = [];
+    const emptyRows = data.rows.filter(row => editableColumns(data).every(column => !row.cells[column.id]));
     for (let index = 0; index < rows.length; index++) {
-      const row = addRow(data);
+      const row = emptyRows[index] ?? addRow(data);
       for (const column of editableColumns(data)) {
         const value = rows[index][column.id] ?? '';
         try {
