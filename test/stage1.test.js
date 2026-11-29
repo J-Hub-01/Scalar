@@ -70,7 +70,7 @@ test('skip and empty leave blank values; invalid value reports row and column wi
   const invalid = execute(session, 'E1 Om 15 31');
   assert.equal(invalid.ok, false);
   assert.equal(invalid.session, session);
-  assert.match(invalid.message, /Row 1, Science, “31”/);
+  assert.match(invalid.message, /Row 1, Science: “31” exceeds maximum 30/);
 });
 
 test('fill column matches exact or unique first word and can fill downward', () => {

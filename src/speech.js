@@ -93,6 +93,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
   return {
     listening: () => !!active,
     stop,
+    syncField() { lastValue = field.value; insertion = null; },
     undoText() {
       if (insertion === null) { announce('No dictated or pasted insertion to undo.'); return; }
       field.value = insertion;

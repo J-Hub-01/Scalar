@@ -53,26 +53,43 @@ function takeId(words) {
 function takeNumber(words, max) {
   if (isBlankWord(words[0])) return { value: '', count: 1 };
   for (let count = Math.min(words.length, 8); count >= 1; count--) {
-    const value = parseNumber(words.slice(0, count).join(' '), max);
-    if (value !== null) return { value, count };
+    const phrase = words.slice(0, count).join(' ');
+    const value = parseNumber(phrase);
+    if (value === null) continue;
+    if (max !== undefined && Number(value) > max) {
+      return { error: `“${phrase}” exceeds maximum ${max}.` };
+    }
+    return { value, count };
   }
   return null;
 }
 
-function fits(column, words) {
-  if (!words.length) return false;
-  if (column.kind === 'id') return !!takeId(words);
-  if (column.kind === 'number') return !!takeNumber(words, column.max);
-  return false;
+function isValueToken(word) {
+  return parseNumber(word) !== null || /^absent$/i.test(word) || isId(word);
 }
 
-function takeText(words, nextColumn, firstColumn, separated) {
+function takeText(words, nextColumn, firstColumn, separated, preceded) {
   if (isBlankWord(words[0])) return { value: '', count: 1 };
   const boundary = nextColumn ?? (firstColumn?.kind === 'id' ? firstColumn : null);
+  const specialAt = words.findIndex(isValueToken);
+  if (specialAt === 0) {
+    if (preceded && words.length === 1) return { value: words[0], count: 1 };
+    return { error: `“${words[0]}” needs a separator before a Text value.` };
+  }
+  if (specialAt > 0) {
+    if (boundary?.kind === 'number' && parseNumber(words[specialAt]) !== null) {
+      return { value: words.slice(0, specialAt).join(' '), count: specialAt };
+    }
+    if (boundary?.kind === 'id' && isId(words[specialAt])) {
+      return { value: words.slice(0, specialAt).join(' '), count: specialAt };
+    }
+    if (boundary?.kind === 'number' && /^absent$/i.test(words[specialAt])) {
+      return { value: words.slice(0, specialAt).join(' '), count: specialAt };
+    }
+    return { error: `“${words[specialAt]}” cannot be part of ${nextColumn ? `a value for ${nextColumn.name}` : 'Text'} without a separator.` };
+  }
   if (boundary?.kind === 'text') return separated ? { value: words.join(' '), count: words.length } : null;
-  if (!boundary) return { value: words.join(' '), count: words.length };
-  const at = words.findIndex((_, index) => index > 0 && fits(boundary, words.slice(index)));
-  return at < 0 ? { value: words.join(' '), count: words.length } : { value: words.slice(0, at).join(' '), count: at };
+  return { value: words.join(' '), count: words.length };
 }
 
 export function parseRows(data, raw) {
@@ -96,6 +113,7 @@ export function parseRows(data, raw) {
   for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex++) {
     const piece = pieces[pieceIndex];
     const separated = pieceIndex + 1 < pieces.length && [',', '.', '\n'].includes(pieces[pieceIndex + 1]);
+    const preceded = pieceIndex > 0 && [',', '.', '\n'].includes(pieces[pieceIndex - 1]);
     if (piece === ', ' || piece === ',' || piece === '.' || piece === '\n') continue;
     if (piece === 'next') { if (!touched && !rows.length) throw new Error('“next” needs a row before it.'); if (touched) finish(); continue; }
     const words = piece.split(/\s+/).filter(Boolean);
@@ -105,7 +123,8 @@ export function parseRows(data, raw) {
       const column = columns[index];
       const rest = words.slice(pos);
       const nextColumn = columns[index + 1];
-      const taken = column.kind === 'id' ? takeId(rest) : column.kind === 'number' ? takeNumber(rest, column.max) : takeText(rest, nextColumn, columns[0], separated);
+      const taken = column.kind === 'id' ? takeId(rest) : column.kind === 'number' ? takeNumber(rest, column.max) : takeText(rest, nextColumn, columns[0], separated, preceded);
+      if (taken?.error) throw new Error(`Row ${rows.length + 1}, ${column.name}: ${taken.error}`);
       if (!taken || !taken.count) throw new Error(`Row ${rows.length + 1}, ${column.name}, “${rest.join(' ')}”: cannot read this value; use separators if values are adjacent text.`);
       current[column.id] = taken.value;
       touched = true;
@@ -162,6 +181,7 @@ export function parseFill(data, column, raw, startRow = 0) {
       if (found) { cursor = data.rows.findIndex(row => row.id === found.id); pos += nameCount; }
       const rest = words.slice(pos);
       const taken = column.kind === 'number' ? takeNumber(rest, column.max) : column.kind === 'id' ? takeId(rest) : { value: rest.join(' '), count: rest.length };
+      if (taken?.error) throw new Error(`Row ${cursor + 1}, ${column.name}: ${taken.error}`);
       if (!taken || !taken.count) {
         const name = words.slice(pos, -1).join(' ');
         const result = name ? resolveRow(data, name) : null;
@@ -186,6 +206,6 @@ export function parseCommand(raw) {
   if ((match = /^who\s+is\s+missing\s+in\s+(.+)$/i.exec(text))) return { type: 'missing', column: match[1] };
   if ((match = /^add\s+column\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1] };
   if ((match = /^change\s+(.+?)\s+to\s+(.+)$/i.exec(text))) return { type: 'change', target: match[1], value: match[2] };
-  if (/^(?:delete|remove|clear|erase|rename|sort|move)\b/i.test(text)) return { type: 'invalid' };
+  if (/^(?:add|delete|remove|rename|read|select|sort|clear|undo|change|show|help|erase|move)\b/i.test(text)) return { type: 'invalid' };
   return { type: 'entry', body: text };
 }

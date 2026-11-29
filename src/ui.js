@@ -124,6 +124,7 @@ function beginEdit(td, initial = td.textContent, replace = false) {
   input.focus();
   if (!replace) input.select();
   input.addEventListener('keydown', event => {
+    event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); finishEdit(false); }
     else if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault();
@@ -267,14 +268,15 @@ function apply() {
   if (!result.ok) { announce(result.message); field.focus(); return; }
   session = result.session;
   changed = result.changed || [];
-  lastApplied = field.value;
+  lastApplied = null;
+  field.value = '';
+  speech.syncField();
   persist();
   renderColumnSelect();
   renderTable();
   announce(result.message);
   if (changed.length) selectCell(changed.at(-1).rowId, changed.at(-1).columnId, false);
   field.focus();
-  field.select();
 }
 
 function showHelp() {
