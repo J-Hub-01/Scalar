@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createSession,prepare,applyPlan,undoChange,sampleSession} from '../src/engine.js';
+import {SAMPLE_NAMES} from '../src/sample.js';
+test('sample, preview, partial name batch, repeat, ambiguity, undo',()=>{let s=sampleSession(createSession());assert.equal(s.data.students.length,20);assert.ok(SAMPLE_NAMES.includes('Sneha Patil'));const bad=prepare(s.data,'Sneha 15');assert.equal(bad.ok,false);assert.match(bad.problems.join(),/more than one/);const p=prepare(s.data,'Aman 15, Raj 18, Aman 12, Ghost 7');assert.equal(p.changes.length,2);assert.equal(p.problems.length,2);assert.equal(s.data.students[0].cells.c1,undefined);s=applyPlan(s,p);assert.equal(s.data.students[0].cells.c1,'15');assert.equal(s.data.students[1].cells.c1,'18');s=undoChange(s).session;assert.equal(s.data.students[0].cells.c1,undefined);});
+test('filled cells and invalid marks are rejected',()=>{let s=sampleSession(createSession());s=applyPlan(s,prepare(s.data,'Aman 0'));const p=prepare(s.data,'Aman 18, Raj 21, Priya for');assert.equal(p.ok,false);assert.equal(p.problems.length,3);});

@@ -1,0 +1,6 @@
+name: saymarks
+services:
+  web:
+    build: .
+    ports:
+      - "3000:80"
