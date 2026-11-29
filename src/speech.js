@@ -12,7 +12,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
     field.value = join(attempt.before, spoken);
     if (spoken) insertion = attempt.before;
     active = null;
-    button.textContent = 'Live listen';
+    (button.querySelector('.button-label') || button).textContent = 'Live listen';
     lastValue = field.value;
     field.focus();
     onTextChange();
@@ -63,7 +63,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
     active = attempt;
     try {
       startSession(attempt);
-      button.textContent = 'Stop listening';
+      (button.querySelector('.button-label') || button).textContent = 'Stop listening';
       announce('Listening started.');
     } catch (error) {
       finish(attempt, `Listening stopped: ${error.message || 'could not start'}.`);

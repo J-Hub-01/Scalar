@@ -157,6 +157,7 @@ function renderTable() {
   for (const column of session.data.columns) {
     const th = document.createElement('th');
     th.scope = 'col';
+    th.dataset.kind = column.kind;
     const name = document.createElement('span');
     name.textContent = column.name;
     const type = document.createElement('small');
@@ -334,6 +335,10 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('pointerdown', event => {
   if (!$('column-menu').hidden && !event.target.closest('#column-menu') && !event.target.closest('th button') && event.target !== $('add-column')) closeColumnMenu();
+  if (!$('help-panel').hidden && !event.target.closest('#help-panel') && !event.target.closest('#help-button')) {
+    $('help-panel').hidden = true;
+    $('help-button').setAttribute('aria-expanded', 'false');
+  }
 });
 renderColumnSelect();
 renderTable();

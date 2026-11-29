@@ -11,18 +11,18 @@
   <header class="app-header"><strong>SayMarks</strong><span>Speak your data. Check the table.</span></header>
   <main>
     <section class="voice-bar" aria-label="Voice entry">
-      <button id="listen" type="button">Live listen</button>
+      <button id="listen" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/></svg><span class="button-label">Live listen</span></button>
       <div class="entry-area">
         <label for="command">Values or command</label>
         <textarea id="command" rows="2" placeholder="E25543 Om 20 25 E25544 Neha Das 18 22" aria-describedby="next-hint"></textarea>
         <p id="next-hint"></p>
       </div>
       <fieldset class="modes"><legend>Entry mode</legend><label><input type="radio" name="mode" value="rows" checked> Add rows</label><label><input type="radio" name="mode" value="fill"> Fill column</label></fieldset>
-      <div class="voice-actions"><label for="fill-column">Column</label><select id="fill-column"></select><button id="apply" type="button">Apply</button><button id="undo-text" type="button">Undo text</button></div>
+      <div class="voice-actions"><label for="fill-column">Column</label><select id="fill-column"></select><button id="apply" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>Apply</button><button id="undo-text" type="button">Undo text</button></div>
     </section>
     <p id="message" role="status" aria-live="polite" aria-atomic="true"></p>
     <section class="table-section" aria-label="Data table">
-      <div class="table-toolbar"><button id="add-row" type="button">+ Row</button><button id="add-column" type="button">+ Column</button><button id="undo-change" type="button">Undo</button><button id="clear-table" type="button">Clear table</button><button id="help-button" type="button" aria-expanded="false" aria-controls="help-panel">Help</button></div>
+      <div class="table-toolbar"><button id="add-row" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Row</button><button id="add-column" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Column</button><button id="undo-change" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h9a7 7 0 0 1 7 7"/></svg>Undo</button><button id="clear-table" type="button">Clear table</button><button id="help-button" type="button" aria-expanded="false" aria-controls="help-panel"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4m0 3v.5"/></svg>Help</button></div>
       <section id="column-menu" hidden aria-label="Column settings">
         <label>Column name <input id="column-name" type="text"></label>
         <label>Type <select id="column-type"><option value="serial">Serial</option><option value="id">ID</option><option value="text">Text</option><option value="number">Number</option><option value="total">Total</option><option value="average">Average</option><option value="rank">Rank</option></select></label>
