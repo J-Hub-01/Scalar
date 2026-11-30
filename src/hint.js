@@ -1,5 +1,10 @@
 import { editableColumns } from './model.js';
 
+export function preferredFillColumn(data) {
+  return data.columns.find(column => column.kind === 'number')?.id
+    ?? editableColumns(data)[0]?.id;
+}
+
 function example(column) {
   if (column.kind === 'id') return 'E25543';
   if (column.kind === 'number') return column.max === undefined ? '15' : String(Math.min(15, column.max));
@@ -23,7 +28,7 @@ export function entryGuide(data, mode, columnId, selected) {
   const empty = data.rows.findIndex(row => !row.cells[columnId]);
   const rowNumber = (selectedIndex >= 0 ? selectedIndex : empty) + 1;
   return {
-    hint: `Column order: ${order}. Next value: row ${Math.max(1, rowNumber)}, ${column?.name || 'choose a column'}.`,
+    hint: `Column order: ${order}. Next value: ${rowNumber > 0 ? `row ${rowNumber}` : 'no empty row'}, ${column?.name || 'choose a column'}.`,
     placeholder: column?.kind === 'number' ? 'Om, 15, Neha, 18' : `Om, ${example(column || { kind: 'text', name: 'value' })}`
   };
 }

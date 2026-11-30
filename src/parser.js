@@ -71,7 +71,7 @@ function takeNumber(words, max) {
 }
 
 function isValueToken(word) {
-  return parseNumber(word) !== null || /^absent$/i.test(word) || isId(word);
+  return isBlankWord(word) || parseNumber(word) !== null || /^absent$/i.test(word) || isId(word);
 }
 
 function takeText(words, nextColumn, firstColumn, separated, preceded) {
@@ -83,6 +83,9 @@ function takeText(words, nextColumn, firstColumn, separated, preceded) {
     return { error: `“${words[0]}” needs a separator before a Text value.` };
   }
   if (specialAt > 0) {
+    if (boundary && isBlankWord(words[specialAt])) {
+      return { value: words.slice(0, specialAt).join(' '), count: specialAt };
+    }
     if (boundary?.kind === 'number' && parseNumber(words[specialAt]) !== null) {
       return { value: words.slice(0, specialAt).join(' '), count: specialAt };
     }
@@ -182,6 +185,7 @@ export function parseFill(data, column, raw, startRow = 0) {
     } else groups.push(pieces[index]);
   }
   const changes = [];
+  const namedRows = new Set();
   let cursor = startRow;
   for (const piece of groups) {
     const words = piece.split(/\s+/).filter(Boolean);
@@ -190,10 +194,19 @@ export function parseFill(data, column, raw, startRow = 0) {
       let found = null;
       let nameCount = 0;
       for (let count = words.length - pos - 1; count >= 1; count--) {
-        const result = resolveRow(data, words.slice(pos, pos + count).join(' '));
+        const nameWords = words.slice(pos, pos + count);
+        let result = resolveRow(data, nameWords.join(' '));
+        if (!result.row && nameWords.length === 2 && isLetter(nameWords[0]) && /^\d+$/.test(nameWords[1])) {
+          result = resolveRow(data, nameWords.join(''));
+        }
         if (result.row) { found = result.row; nameCount = count; break; }
       }
-      if (found) { cursor = data.rows.findIndex(row => row.id === found.id); pos += nameCount; }
+      if (found) {
+        if (namedRows.has(found.id)) throw new Error(`Row ${data.rows.findIndex(row => row.id === found.id) + 1}, ${column.name}: named twice in one batch.`);
+        namedRows.add(found.id);
+        cursor = data.rows.findIndex(row => row.id === found.id);
+        pos += nameCount;
+      }
       const rest = words.slice(pos);
       const taken = column.kind === 'number' ? takeNumber(rest, column.max) : column.kind === 'id' ? takeId(rest, null) : { value: rest.join(' '), count: rest.length };
       if (taken?.error) throw new Error(`Row ${cursor + 1}, ${column.name}: ${taken.error}`);
@@ -205,6 +218,7 @@ export function parseFill(data, column, raw, startRow = 0) {
       if (cursor >= data.rows.length) throw new Error(`Row ${cursor + 1}, ${column.name}: no row exists.`);
       const row = data.rows[cursor];
       if (row.cells[column.id]) throw new Error(`Row ${cursor + 1}, ${column.name}: already filled. Nothing changed.`);
+      if (changes.some(change => change.rowId === row.id)) throw new Error(`Row ${cursor + 1}, ${column.name}: named twice in one batch.`);
       changes.push({ rowId: row.id, columnId: column.id, value: taken.value });
       pos += taken.count;
       cursor++;

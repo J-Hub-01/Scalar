@@ -18,11 +18,11 @@ test('CSV round trip infers ID and Number types and keeps leading zeros', () => 
   addRow(data, { name: 'Neha', [id.id]: '00123', [maths.id]: '18' });
   const text = exportCsv(data);
   assert.match(text, /"Roll No"/);
-  assert.doesNotMatch(text, /\[Number/);
+  assert.match(text, /"Maths \(out of 30\)"/);
   const restored = importCsv(text);
   assert.equal(restored.columns.find(column => column.name === 'Roll No').kind, 'id');
   assert.equal(restored.columns.find(column => column.name === 'Maths').kind, 'number');
-  assert.equal(restored.columns.find(column => column.name === 'Maths').max, undefined);
+  assert.equal(restored.columns.find(column => column.name === 'Maths').max, 30);
   assert.equal(restored.rows[1].cells[restored.columns.find(column => column.name === 'Roll No').id], '00123');
 });
 

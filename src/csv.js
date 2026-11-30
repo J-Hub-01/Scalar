@@ -13,7 +13,8 @@ export function csvCell(value) {
 
 export function exportCsv(data) {
   const scores = calculated(data);
-  const rows = [data.columns.map(column => column.name)];
+  const rows = [data.columns.map(column => column.kind === 'number' && column.max !== undefined
+    ? `${column.name} (out of ${column.max})` : column.name)];
   for (const row of data.rows) {
     if (!editableColumns(data).some(column => row.cells[column.id])) continue;
     rows.push(data.columns.map(column => ['total', 'average', 'rank'].includes(column.kind)
@@ -60,14 +61,18 @@ export function parseCsv(text) {
 function decodeHeader(header, values) {
   const annotated = /^(.*?) \[(Serial|ID|Text|Number|Total|Average|Rank)(?::([\d.]+))?\]$/i.exec(header.trim());
   if (annotated) return { name: annotated[1], kind: annotated[2].toLowerCase(), max: annotated[3] };
+  const maximum = /^(.*?)\s*\(out of ([\d.]+)\)$/i.exec(header.trim());
+  if (maximum) return { name: maximum[1].trim(), kind: 'number', max: maximum[2] };
   const name = header.trim();
   if (!name) throw new Error('CSV has an empty column name.');
   const lower = norm(name);
   if (['s.no', 's no', 'serial', 'serial no'].includes(lower)) return { name, kind: 'serial' };
-  if (['id', 'roll', 'roll no', 'roll number', 'code'].includes(lower)
-      || values.some(value => /^0\d+$/.test(value) || /^[\p{L}]+\d+[\p{L}\p{N}\/-]*$/u.test(value)
-        || /[\/-]/.test(value) && /^[\p{L}\p{N}\/-]+$/u.test(value))) return { name, kind: 'id' };
-  if (values.filter(Boolean).length && values.filter(Boolean).every(value => value === 'Absent' || /^\d+(?:\.\d+)?$/.test(value))) return { name, kind: 'number' };
+  if (['total', 'average', 'rank'].includes(lower)) return { name, kind: lower };
+  const nonblank = values.filter(Boolean);
+  if (/\b(?:roll|id|code)\b/i.test(name)
+      && new Set(nonblank.map(norm)).size === nonblank.length
+      && nonblank.every(value => /^[\p{L}\p{N}\/-]+$/u.test(value))) return { name, kind: 'id' };
+  if (nonblank.length && nonblank.every(value => value === 'Absent' || /^\d+(?:\.\d+)?$/.test(value))) return { name, kind: 'number' };
   return { name, kind: 'text' };
 }
 

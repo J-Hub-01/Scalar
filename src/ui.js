@@ -7,7 +7,7 @@ import {
 import { setupSpeech } from './speech.js';
 import { exportCsv, importCsv } from './csv.js';
 import { loadSessionReport, saveSession } from './storage.js';
-import { entryGuide } from './hint.js';
+import { entryGuide, preferredFillColumn } from './hint.js';
 import { exampleTable } from './example.js';
 
 const $ = id => document.getElementById(id);
@@ -35,6 +35,7 @@ function selectCell(rowId, columnId, focus = true) {
   const td = cellNode(rowId, columnId);
   if (!td) return;
   selected = { rowId, columnId };
+  if (editableColumns(session.data).some(column => column.id === columnId)) $('fill-column').value = columnId;
   td.classList.add('selected');
   td.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (focus) td.focus();
@@ -60,6 +61,7 @@ function renderColumnSelect() {
     select.append(option);
   }
   if ([...select.options].some(option => option.value === previous)) select.value = previous;
+  else select.value = preferredFillColumn(session.data) || '';
   renderHint();
 }
 

@@ -14,10 +14,10 @@ test('example class has five fictional students and blank Maths and Science mark
   assert.ok(data.rows.every(row => row.cells[data.columns[3].id] === undefined && row.cells[data.columns[4].id] === undefined));
 });
 
-test('CSV uses plain headers and infers ID and Number while retaining leading zeros and separators', () => {
+test('CSV carries maximum headers and infers ID and Number while retaining leading zeros and separators', () => {
   const data = exampleTable();
   const csv = exportCsv(data);
-  assert.equal(csv.replace(/^\uFEFF/, '').split('\r\n')[0], '"S.No","Roll No","Name","Maths","Science"');
+  assert.equal(csv.replace(/^\uFEFF/, '').split('\r\n')[0], '"S.No","Roll No","Name","Maths (out of 20)","Science (out of 20)"');
   const restored = importCsv('Roll No,Name,Maths\n001-2/3,Om,15\nE25543,Neha,18\n');
   assert.deepEqual(restored.columns.map(column => column.kind), ['serial', 'id', 'text', 'number']);
   assert.equal(restored.rows[0].cells[restored.columns[1].id], '001-2/3');
