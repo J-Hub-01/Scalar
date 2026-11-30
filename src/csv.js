@@ -11,15 +11,9 @@ export function csvCell(value) {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-function headerFor(column) {
-  const type = column.kind === 'id' ? 'ID' : column.kind[0].toUpperCase() + column.kind.slice(1);
-  const suffix = column.kind === 'number' && column.max !== undefined ? `:${column.max}` : '';
-  return `${column.name} [${type}${suffix}]`;
-}
-
 export function exportCsv(data) {
   const scores = calculated(data);
-  const rows = [data.columns.map(headerFor)];
+  const rows = [data.columns.map(column => column.name)];
   for (const row of data.rows) {
     if (!editableColumns(data).some(column => row.cells[column.id])) continue;
     rows.push(data.columns.map(column => ['total', 'average', 'rank'].includes(column.kind)
@@ -71,8 +65,9 @@ function decodeHeader(header, values) {
   const lower = norm(name);
   if (['s.no', 's no', 'serial', 'serial no'].includes(lower)) return { name, kind: 'serial' };
   if (['id', 'roll', 'roll no', 'roll number', 'code'].includes(lower)
-      || values.some(value => /^0\d+$/.test(value) || /^[\p{L}]+\d+[\p{L}\p{N}]*$/u.test(value))) return { name, kind: 'id' };
-  if (values.filter(Boolean).length && values.filter(Boolean).every(value => /^\d+(?:\.\d+)?$/.test(value))) return { name, kind: 'number' };
+      || values.some(value => /^0\d+$/.test(value) || /^[\p{L}]+\d+[\p{L}\p{N}\/-]*$/u.test(value)
+        || /[\/-]/.test(value) && /^[\p{L}\p{N}\/-]+$/u.test(value))) return { name, kind: 'id' };
+  if (values.filter(Boolean).length && values.filter(Boolean).every(value => value === 'Absent' || /^\d+(?:\.\d+)?$/.test(value))) return { name, kind: 'number' };
   return { name, kind: 'text' };
 }
 

@@ -61,7 +61,7 @@ main { height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 8
 #data-table td.changed { background: #d6f1e9; }
 #data-table td input { display: block; width: 100%; min-width: 70px; border: 2px solid var(--teal); padding: 3px; }
 #data-table td:last-child button { min-height: 26px; padding: 2px 5px; font-size: .75rem; }
-#data-table th:last-child, #data-table td:last-child { min-width: 65px; width: 65px; }
+#data-table th:last-child, #data-table td:last-child { min-width: 48px; width: 48px; }
 #data-table th:nth-last-child(2), #data-table td:nth-last-child(2) { min-width: 42px; width: 42px; }
 #column-menu { position: absolute; z-index: 8; right: 9px; top: 48px; width: min(680px, calc(100% - 18px)); max-height: min(66vh, 450px); overflow: auto; display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 12px; border: 1px solid #8fb7b6; border-radius: 8px; background: #fff; box-shadow: 0 10px 30px #153e3e30; }
 #column-menu[hidden], #help-panel[hidden], #maximum-wrap[hidden], #include-wrap[hidden] { display: none; }
@@ -76,9 +76,22 @@ main { height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 8
 .column-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 #column-menu[data-mode="add"] .column-actions button:not(#column-add):not(#column-cancel), #column-menu[data-mode="edit"] #column-add { display: none; }
 #column-add, #column-save { background: var(--teal); border-color: var(--teal); color: white; }
-#help-panel { position: fixed; z-index: 12; top: 62px; right: 16px; width: min(430px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; padding: 14px; box-shadow: 0 12px 30px #153e3e30; }
+#help-panel { flex: none; max-height: 155px; overflow: auto; padding: 10px 12px; margin-bottom: 8px; }
 #help-panel h2 { margin: 0 0 8px; font-size: 1.08rem; }
 #help-panel p { margin: 0 0 9px; }
+#empty-state { display: flex; min-height: 300px; flex-direction: column; align-items: center; justify-content: center; gap: 9px; text-align: center; padding: 20px; }
+#empty-state[hidden] { display: none; }
+#empty-state h2, #empty-state p { margin: 0; }
+#load-example { background: var(--teal); border-color: var(--teal); color: white; }
+.empty-actions, .examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
+#data-table td:last-child button { width: 28px; height: 28px; padding: 4px; }
+#data-table td:last-child button svg { width: 15px; height: 15px; }
+@media (max-height: 650px) {
+  body { overflow: auto; }
+  main { height: auto; min-height: calc(100vh - 48px); overflow: visible; }
+  .table-section { min-height: 360px; }
+  #table-scroll { min-height: 300px; }
+}
 @media (max-width: 1000px) {
   .voice-bar { grid-template-columns: auto minmax(260px, 1fr) auto; }
   .voice-actions { grid-column: 2 / -1; max-width: none; }

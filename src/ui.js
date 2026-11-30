@@ -8,6 +8,7 @@ import { setupSpeech } from './speech.js';
 import { exportCsv, importCsv } from './csv.js';
 import { loadSessionReport, saveSession } from './storage.js';
 import { entryGuide } from './hint.js';
+import { exampleTable } from './example.js';
 
 const $ = id => document.getElementById(id);
 const field = $('command');
@@ -229,12 +230,10 @@ function renderTable() {
       td.addEventListener('keydown', event => onCellKey(event, td));
       tr.append(td);
     }
-    const filler = document.createElement('td');
-    tr.append(filler);
     const actions = document.createElement('td');
     const remove = document.createElement('button');
     remove.type = 'button';
-    remove.textContent = 'Delete';
+    remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>';
     remove.setAttribute('aria-label', `Delete row ${session.data.rows.indexOf(row) + 1}`);
     remove.addEventListener('click', () => {
       const data = cloneTable(session.data);
@@ -248,6 +247,7 @@ function renderTable() {
     body.append(tr);
   }
   table.append(body);
+  $('empty-state').hidden = session.data.rows.length > 0;
 }
 
 $('data-table').addEventListener('pointerdown', event => {
@@ -355,6 +355,18 @@ $('add-row').addEventListener('click', () => {
   const column = editableColumns(data)[0];
   commit(data, 'Added one row · Undo', [], column ? { rowId: row.id, columnId: column.id } : null);
 });
+$('load-example').addEventListener('click', () => {
+  commit(exampleTable(), 'Loaded example class · Undo');
+  $('load-example').blur();
+  field.focus();
+});
+$('empty-import').addEventListener('click', () => $('import-file').click());
+$('empty-add-row').addEventListener('click', () => $('add-row').click());
+for (const button of document.querySelectorAll('[data-example]')) button.addEventListener('click', () => {
+  field.value = button.dataset.example;
+  speech.syncField();
+  field.focus();
+});
 $('add-column').addEventListener('click', () => openColumnMenu(null));
 $('column-type').addEventListener('change', syncMaximum);
 $('column-max').addEventListener('input', () => { if (!menuColumnId) $('column-include').checked = Boolean($('column-max').value); });
@@ -415,7 +427,7 @@ document.addEventListener('keydown', event => {
   if (!$('column-menu').hidden) { closeColumnMenu(); $('add-column').focus(); }
   else if (!$('help-panel').hidden) { $('help-panel').hidden = true; $('help-button').setAttribute('aria-expanded', 'false'); $('help-button').focus(); }
 });
-document.addEventListener('pointerdown', event => {
+document.addEventListener('click', event => {
   if (!$('column-menu').hidden && !event.target.closest('#column-menu') && !event.target.closest('th button') && event.target !== $('add-column')) closeColumnMenu();
   if (!$('help-panel').hidden && !event.target.closest('#help-panel') && !event.target.closest('#help-button')) {
     $('help-panel').hidden = true;

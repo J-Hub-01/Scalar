@@ -26,6 +26,6 @@ Typing, pasting, and dictation only fill the input. Enter or **Apply** runs once
 
 ## Data and speech
 
-Table data and undo history are stored in this browser. Download CSV for a portable copy. CSV export includes column types and Number maxima in the headers so importing it restores ID and Number columns; ID values such as `E001` and `00123` stay as text. Blank rows are omitted. An older SayMarks draft is migrated when possible; invalid saved data is not loaded.
+Table data and undo history are stored in this browser. Download CSV for a portable copy. CSV export uses plain headers. Import infers ID and Number columns and preserves IDs such as `E001`, `00123`, and `001-2/3`; set Number maxima again after import. Blank rows are omitted. An older SayMarks draft is migrated when possible; if saved data is damaged, the app keeps a copy in browser storage and warns you.
 
-The app itself has no server endpoint for data or audio. Browser speech recognition and third-party dictation tools may send audio to their own services under their privacy policies. Live listen depends on browser support and microphone permission. It continues through pauses until Stop; final recognition results received during stopping are kept. **Undo text** restores only the latest dictated or pasted insertion.
+The app itself has no server endpoint for data or audio. Browser speech recognition and third-party dictation tools may send audio to their own services under their privacy policies. Live listen depends on browser support and microphone permission. It continues through pauses until Stop; final recognition results received during stopping are kept. **Undo text** restores only the latest dictated, pasted, or multi-character typed insertion.

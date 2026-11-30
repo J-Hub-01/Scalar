@@ -10,18 +10,19 @@ function storage() {
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
 }
 
-test('CSV round trip keeps ID and Number types, maximum and leading zeros', () => {
+test('CSV round trip infers ID and Number types and keeps leading zeros', () => {
   const data = emptyTable();
   const id = addColumn(data, 'Roll No', 'id');
   const maths = addColumn(data, 'Maths', 'number', 30);
   addRow(data, { name: 'Om', [id.id]: 'E001', [maths.id]: '20.5' });
   addRow(data, { name: 'Neha', [id.id]: '00123', [maths.id]: '18' });
   const text = exportCsv(data);
-  assert.match(text, /Roll No \[Id\]/i);
-  assert.match(text, /Maths \[Number:30\]/);
+  assert.match(text, /"Roll No"/);
+  assert.doesNotMatch(text, /\[Number/);
   const restored = importCsv(text);
   assert.equal(restored.columns.find(column => column.name === 'Roll No').kind, 'id');
-  assert.equal(restored.columns.find(column => column.name === 'Maths').max, 30);
+  assert.equal(restored.columns.find(column => column.name === 'Maths').kind, 'number');
+  assert.equal(restored.columns.find(column => column.name === 'Maths').max, undefined);
   assert.equal(restored.rows[1].cells[restored.columns.find(column => column.name === 'Roll No').id], '00123');
 });
 

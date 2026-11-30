@@ -42,7 +42,7 @@ export function pasteBlock(session, selected, text) {
     }
     return { ok: true, session: commitData(session, data), message: `Pasted ${changed.length} cells · Undo`, changed };
   } catch (error) {
-    return { ok: false, session, message: `${error.message} Nothing changed.` };
+    return { ok: false, session, message: /Nothing changed\./.test(error.message) ? error.message : `${error.message} Nothing changed.` };
   }
 }
 
@@ -129,6 +129,6 @@ export function execute(session, raw, options = {}) {
     }
     return { ok: true, session: commitData(session, data), message: `Added ${rows.length} row${rows.length === 1 ? '' : 's'} · Undo`, changed };
   } catch (error) {
-    return { ok: false, session, message: `${error.message} Nothing changed.` };
+    return { ok: false, session, message: /Nothing changed\./.test(error.message) ? error.message : `${error.message} Nothing changed.` };
   }
 }
