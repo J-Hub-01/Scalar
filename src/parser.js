@@ -179,7 +179,7 @@ export function parseRows(data, raw) {
         if (/^and$/i.test(words[pos]) && columns[index - 1]?.kind === 'number' && words[pos + 1] !== undefined) { pos++; continue; }
         const split = splitGlued(words, pos, columns, index);
         if (split?.error) throw new Error(`Row ${rows.length + 1}, ${column.name}: ${split.error}`);
-        if (split) { notes.push(`read “${words[pos]}” as ${split.parts.join(', ')}`); words.splice(pos, 1, ...split.parts); }
+        if (split) { notes.push(`Heard ${words[pos]}, read as ${split.parts.join(' and ')}`); words.splice(pos, 1, ...split.parts); }
       }
       const rest = words.slice(pos);
       const taken = column.kind === 'id' ? takeId(rest, nextColumn) : column.kind === 'number' ? takeNumber(rest, column.max) : takeText(rest, nextColumn, columns[0], separated, preceded);

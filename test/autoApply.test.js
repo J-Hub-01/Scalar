@@ -15,7 +15,7 @@ test('numbers glued by speech recognition are split only when one reading fits',
     assert.equal(result.ok, true, `${text}: ${result.message}`);
     assert.deepEqual(last(result), ['E25555', 'Jay', '18', '16'], text);
   }
-  assert.match(add('E25555 Jay 1312').message, /read “1312” as 13, 12/);
+  assert.match(add('E25555 Jay 1312').message, /Heard 1312, read as 13 and 12/);
   for (const text of ['E25555 Jay 115', 'E25555 Jay 120', 'E25555 Jay 9999', 'E25555 Jay 18 1612']) {
     const result = add(text);
     assert.equal(result.ok, false, text);
