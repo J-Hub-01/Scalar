@@ -40,7 +40,7 @@ const isId = word => /^(?=.*\d)[\p{L}\p{N}\/-]+$/u.test(word);
 const isLetter = word => /^\p{L}$/u.test(word);
 
 function splitParts(raw) {
-  return String(raw).replace(/\r\n?/g, '\n').split(/(,|\n|\.(?=\s|$)|\bnext\b)/g).map(value => value.trim()).filter(Boolean);
+  return String(raw).replace(/\r\n?/g, '\n').replace(/\bcomma\b/gi, ',').split(/(,|\n|\.(?=\s|$)|\bnext\b)/g).map(value => value.trim()).filter(Boolean);
 }
 
 function takeId(words, nextColumn) {
@@ -51,8 +51,44 @@ function takeId(words, nextColumn) {
     while (/^\d+$/.test(words[count] ?? '')) count++;
     return { value: words.slice(0, count).join(''), count };
   }
+  // Recognizers often break one ID into pieces ("E25 550"). A following Text column marks its end.
+  if (/^\p{L}*\d+$/u.test(words[0]) && nextColumn?.kind === 'text') {
+    let count = 1;
+    while (/^\d+$/.test(words[count] ?? '')) count++;
+    return { value: words.slice(0, count).join(''), count };
+  }
   if (isId(words[0])) return { value: words[0], count: 1 };
   return null;
+}
+
+const GLUED = /^(\p{L}{2,})(\d+(?:\.\d+)?)$/u;
+
+// Finds up to two ways to cut a digit string into one value per column, each within its maximum.
+function digitSplits(digits, columns, found = [], parts = []) {
+  if (found.length > 1) return found;
+  if (parts.length === columns.length) { if (!digits) found.push(parts); return found; }
+  for (let length = 1; length <= digits.length; length++) {
+    const part = digits.slice(0, length);
+    if ((length > 1 && part[0] === '0') || Number(part) > Number(columns[parts.length].max)) continue;
+    digitSplits(digits.slice(length), columns, found, [...parts, part]);
+  }
+  return found;
+}
+
+// Speech recognition can write "thirteen twelve" as 1312. Split it only when exactly one reading fits.
+function splitGlued(words, pos, columns, index) {
+  const word = words[pos];
+  const column = columns[index];
+  if (!/^\d{2,12}$/.test(word) || column.max === undefined || Number(word) <= Number(column.max)) return null;
+  let end = index;
+  while (columns[end]?.kind === 'number' && columns[end].max !== undefined) end++;
+  let after = 0;
+  while (words[pos + after + 1] !== undefined && parseNumber(words[pos + after + 1]) !== null) after++;
+  const targets = columns.slice(index, end - after);
+  if (targets.length < 2) return null;
+  const splits = digitSplits(word, targets);
+  if (splits.length > 1) return { error: `Heard “${word}” as one number, and it can be split in more than one way. Say “comma” between numbers.` };
+  return splits.length ? { parts: splits[0] } : null;
 }
 
 function takeNumber(words, max) {
@@ -107,8 +143,12 @@ export function parseRows(data, raw) {
   if (columns[0].kind === 'text' && /\bnext\b/.test(raw)) {
     throw new Error('“next” could be part of a Text name. Use a comma or new line to separate rows.');
   }
-  const pieces = splitParts(raw);
+  const idThenText = columns.some((column, at) => column.kind === 'id' && columns[at + 1]?.kind === 'text');
+  // "E25,550" is an ID that was formatted like a large number.
+  const source = idThenText ? String(raw).replace(/(?<![\p{L}\p{N}])(\p{L}+\d+),(?=\d{3}(?!\d))/gu, '$1') : raw;
+  const pieces = splitParts(source);
   if (!pieces.length) throw new Error('Enter row values.');
+  const notes = [];
   const rows = [];
   let current = {};
   let index = 0;
@@ -130,8 +170,18 @@ export function parseRows(data, raw) {
     while (pos < words.length) {
       if (index >= columns.length) finish();
       const column = columns[index];
-      const rest = words.slice(pos);
       const nextColumn = columns[index + 1];
+      if (column.kind === 'text' && nextColumn?.kind === 'number') {
+        const at = words.findIndex((word, i) => i >= pos && GLUED.test(word));
+        if (at >= 0) { const [, name, digits] = GLUED.exec(words[at]); words.splice(at, 1, name, digits); }
+      }
+      if (column.kind === 'number') {
+        if (/^and$/i.test(words[pos]) && columns[index - 1]?.kind === 'number' && words[pos + 1] !== undefined) { pos++; continue; }
+        const split = splitGlued(words, pos, columns, index);
+        if (split?.error) throw new Error(`Row ${rows.length + 1}, ${column.name}: ${split.error}`);
+        if (split) { notes.push(`read “${words[pos]}” as ${split.parts.join(', ')}`); words.splice(pos, 1, ...split.parts); }
+      }
+      const rest = words.slice(pos);
       const taken = column.kind === 'id' ? takeId(rest, nextColumn) : column.kind === 'number' ? takeNumber(rest, column.max) : takeText(rest, nextColumn, columns[0], separated, preceded);
       if (taken?.error) throw new Error(`Row ${rows.length + 1}, ${column.name}: ${taken.error}`);
       if (!taken || !taken.count) throw new Error(`Row ${rows.length + 1}, ${column.name}, “${rest.join(' ')}”: cannot read this value; use separators if values are adjacent text.`);
@@ -144,6 +194,7 @@ export function parseRows(data, raw) {
   }
   finish();
   if (!rows.length) throw new Error('No rows to add.');
+  Object.defineProperty(rows, 'notes', { value: notes });
   return rows;
 }
 
@@ -188,7 +239,10 @@ export function parseFill(data, column, raw, startRow = 0) {
   const namedRows = new Set();
   let cursor = startRow;
   for (const piece of groups) {
-    const words = piece.split(/\s+/).filter(Boolean);
+    const words = piece.split(/\s+/).filter(Boolean).flatMap(word => {
+      const glued = column.kind === 'number' && GLUED.exec(word);
+      return glued && !resolveRow(data, word).row && resolveRow(data, glued[1]).row ? [glued[1], glued[2]] : [word];
+    });
     let pos = 0;
     while (pos < words.length) {
       let found = null;

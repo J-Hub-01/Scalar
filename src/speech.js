@@ -1,15 +1,42 @@
 import { splitTrigger } from './parser.js';
 
-export function setupSpeech({ field, button, announce, onTextChange = () => {}, onVoiceApply = () => false }) {
+export function setupSpeech({ field, button, announce, onTextChange = () => {}, onVoiceApply = () => false, autoApply = () => false, pending = () => null, pause = 1200, insertPause = 600 }) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let active = null;
   let lastValue = field.value;
   let insertion = null;
+  let failed = null;
+  let timer = null;
+  const cancelTimer = () => { clearTimeout(timer); timer = null; };
 
   const join = (left, right) => `${left}${left && !/\s$/.test(left) && right ? ' ' : ''}${right}`;
 
+  // Applies a finished phrase without stopping the microphone, so the next phrase can follow at once.
+  function applyPhrase(attempt, recognition, seen) {
+    if (active !== attempt || attempt.stopping || !autoApply()) return;
+    const text = field.value.trim();
+    if (!text) return;
+    // A restarted recognizer numbers its results from zero again.
+    const consumed = () => { attempt.skip = attempt.recognition === recognition ? seen : 0; };
+    if (attempt.waiting && /(?:^|\s)(?:cancel|undo)[.!]?$/i.test(text)) {
+      field.value = '';
+      announce('Unfinished entry discarded. Nothing changed.');
+    } else {
+      const waiting = pending(text);
+      attempt.waiting = Boolean(waiting);
+      if (waiting) { announce(waiting); return; }
+      failed = onVoiceApply({ live: true }) ? null : field.value;
+    }
+    attempt.waiting = false;
+    consumed();
+    attempt.before = attempt.completed = attempt.current = '';
+    lastValue = field.value;
+    insertion = null;
+  }
+
   function finish(attempt, message) {
     if (active !== attempt) return;
+    cancelTimer();
     const spoken = join(attempt.completed, attempt.current).trim();
     field.value = join(attempt.before, spoken);
     if (spoken) insertion = attempt.before;
@@ -20,7 +47,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     onTextChange();
     announce(message);
     // Only a deliberate stop may apply; listening resumes after a successful hands-free entry.
-    if (attempt.stopping && splitTrigger(field.value).apply) {
+    if (attempt.stopping && (splitTrigger(field.value).apply || autoApply() && spoken && field.value !== failed)) {
       insertion = null;
       const applied = onVoiceApply();
       lastValue = field.value;
@@ -36,13 +63,19 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     recognition.interimResults = true;
     recognition.onresult = event => {
       if (active !== attempt) return;
-      attempt.current = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
+      cancelTimer();
+      const heard = Array.from(event.results).slice(attempt.skip).map(result => result[0]?.transcript || '').join(' ').trim();
+      if (!heard && !attempt.current) return;
+      attempt.current = heard;
       field.value = join(attempt.before, join(attempt.completed, attempt.current).trim());
       lastValue = field.value;
       onTextChange();
       if (!attempt.stopping && Array.from(event.results).at(-1)?.isFinal && splitTrigger(field.value).apply) {
         attempt.resume = true;
         stop();
+      } else if (!attempt.stopping && autoApply() && Array.from(event.results).at(-1)?.isFinal) {
+        const seen = event.results.length;
+        timer = setTimeout(() => applyPhrase(attempt, recognition, seen), pause);
       }
     };
     recognition.onerror = event => {
@@ -59,6 +92,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
         catch (error) { finish(attempt, `Listening stopped: ${error.message || 'could not restart'}.`); }
       }
     };
+    attempt.skip = 0;
     recognition.start();
   }
 
@@ -72,7 +106,8 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
   function toggle(resuming = false) {
     if (active) { stop(); return; }
     if (!Recognition) { announce('Live listen is unsupported in this browser.'); return; }
-    const attempt = { before: field.value, completed: '', current: '', stopping: false, recognition: null };
+    // Text that already failed is replaced by the next phrase instead of being added to.
+    const attempt = { before: field.value === failed ? '' : field.value, completed: '', current: '', stopping: false, recognition: null };
     active = attempt;
     try {
       startSession(attempt);
@@ -84,6 +119,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
   }
 
   field.addEventListener('input', event => {
+    cancelTimer();
     if (active) {
       const attempt = active;
       active = null;
@@ -96,13 +132,17 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     lastValue = field.value;
     onTextChange();
     // Dictation tools insert text in one step. Typing it letter by letter never applies.
-    if (insertion !== null && splitTrigger(field.value).apply) {
+    const triggered = splitTrigger(field.value).apply;
+    if (insertion !== null && (triggered || autoApply())) {
       const dictated = field.value;
-      setTimeout(() => {
+      timer = setTimeout(() => {
         if (field.value !== dictated) return;
-        onVoiceApply();
+        const waiting = !triggered && pending(dictated);
+        if (waiting) { announce(waiting); return; }
+        // A failed insert is selected so that dictating again replaces it.
+        if (!onVoiceApply() && autoApply()) { failed = field.value; field.select?.(); }
         lastValue = field.value;
-      }, 0);
+      }, triggered ? 0 : insertPause);
     }
   });
   document.addEventListener('keydown', event => {

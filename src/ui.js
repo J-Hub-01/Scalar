@@ -1,4 +1,4 @@
-import { commitData, createSession, execute, pasteBlock, undoChange } from './engine.js';
+import { commitData, createSession, execute, pasteBlock, pendingEntry, undoChange } from './engine.js';
 import {
   addColumn, addRow, calculated, cloneTable, deleteColumn, deleteRow,
   editableColumns, emptyTable, moveColumn, renameColumn, retypeColumn,
@@ -319,18 +319,19 @@ function columnAction(operation) {
   } catch (error) { announce(error.message); }
 }
 
-function apply() {
-  if (speech.listening()) { speech.stop(); return false; }
+function entryOptions() {
+  return { mode: mode() === 'fill' ? 'fill' : 'rows', columnId: $('fill-column').value, selectedCell: selected };
+}
+
+function apply(options) {
+  const live = options?.live === true;
+  if (!live && speech.listening()) { speech.stop(); return false; }
   if (field.value === lastApplied) { announce('This text was already applied. Edit it to apply another change.'); return false; }
   const spoken = splitTrigger(field.value);
   if (spoken.apply) { field.value = spoken.text; speech.syncField(); }
-  const result = execute(session, field.value, {
-    mode: mode() === 'fill' ? 'fill' : 'rows',
-    columnId: $('fill-column').value,
-    selectedCell: selected
-  });
+  const result = execute(session, field.value, entryOptions());
   if (result.help) { showHelp(); announce(result.message); field.value = ''; speech.syncField(); return true; }
-  if (!result.ok) { announce(result.message); field.focus(); return false; }
+  if (!result.ok) { announce(live ? `Heard “${field.value}”. ${result.message} Say it again.` : result.message); field.focus(); return false; }
   session = result.session;
   changed = result.changed || [];
   lastApplied = null;
@@ -357,7 +358,8 @@ function showHelp() {
   $('help-button').setAttribute('aria-expanded', 'true');
 }
 
-const speech = setupSpeech({ field, button: $('listen'), announce, onTextChange: () => { lastApplied = null; }, onVoiceApply: apply });
+const speech = setupSpeech({ field, button: $('listen'), announce, onTextChange: () => { lastApplied = null; }, onVoiceApply: apply,
+  autoApply: () => $('auto-apply').checked, pending: text => pendingEntry(session, text, entryOptions()) });
 field.addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); apply(); }
 });

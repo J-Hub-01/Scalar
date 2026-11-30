@@ -99,6 +99,37 @@ function rowsHelp(data, body) {
   return null;
 }
 
+// Says what is still expected when a speaker paused partway through an entry; null means ready to apply.
+export function pendingEntry(session, raw, options = {}) {
+  const text = String(raw ?? '').trim().replace(/[\s.,!?]+$/, '');
+  if (!text) return null;
+  if (/^(?:fill|change|add(?: a)?(?: new)? column)$/i.test(text) || /^(?:change\b.*\bto|add\b.*\bcolumn\b.*\bout of)$/i.test(text)) return 'Say the rest of the command.';
+  const command = parseCommand(text);
+  const data = session.data;
+  let column = null;
+  let body = command.body;
+  if (command.type === 'fill') {
+    try { ({ column, body } = fillTarget(data, command.rest)); }
+    catch { return null; }
+  } else if (command.type !== 'entry') return null;
+  else if (options.mode === 'fill' && !command.rows) column = data.columns.find(item => item.id === options.columnId) ?? null;
+  if (column) {
+    const words = body.split(/[\s,.:;]+/).filter(Boolean);
+    const last = words.at(-1);
+    if (!last || parseNumber(last) !== null || /^(?:absent|empty|skip)$/i.test(last)) return null;
+    for (let count = Math.min(4, words.length); count >= 1; count--) {
+      const name = words.slice(-count).join(' ');
+      if (resolveRow(data, name).row) return `Waiting for the ${column.name} value for ${name}.`;
+    }
+    return null;
+  }
+  try {
+    const last = parseRows(data, body).at(-1);
+    const missing = editableColumns(data).filter(item => last[item.id] === undefined).map(item => item.name);
+    return missing.length ? `Waiting for ${missing.join(', ')}. Say the rest, or “apply now” to leave it blank.` : null;
+  } catch { return null; }
+}
+
 export function execute(session, raw, options = {}) {
   const command = parseCommand(raw);
   if (command.type === 'undo') return undoChange(session);
@@ -160,7 +191,8 @@ export function execute(session, raw, options = {}) {
         if (value) changed.push({ rowId: row.id, columnId: column.id });
       }
     }
-    return { ok: true, session: commitData(session, data), mode: 'rows', message: `Added ${rows.length} row${rows.length === 1 ? '' : 's'} · Undo`, changed };
+    const note = rows.notes.length ? ` (${rows.notes.join('; ')})` : '';
+    return { ok: true, session: commitData(session, data), mode: 'rows', message: `Added ${rows.length} row${rows.length === 1 ? '' : 's'}${note} · Undo`, changed };
   } catch (error) {
     return { ok: false, session, message: /Nothing changed\./.test(error.message) ? error.message : `${error.message} Nothing changed.` };
   }

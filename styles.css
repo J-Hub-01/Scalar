@@ -118,3 +118,5 @@ main { height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 8
 }
 
 .voice-tip { margin: 2px 0 0; font-size: .76rem; color: #23494d; font-weight: 600; }
+.voice-actions .auto-apply { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.auto-apply input { width: auto; margin: 0; }
