@@ -119,7 +119,7 @@ export function pendingEntry(session, raw, options = {}) {
   if (column) {
     const words = body.split(/[\s,.:;]+/).filter(Boolean);
     const last = words.at(-1);
-    if (!last || parseNumber(last) !== null || /^(?:absent|empty|skip)$/i.test(last)) return null;
+    if (!last || parseNumber(last) !== null || column.kind === 'number' && /^\d+(?:st|nd|rd|th)$/i.test(last) || /^(?:absent|empty|skip)$/i.test(last)) return null;
     for (let count = Math.min(4, words.length); count >= 1; count--) {
       const name = words.slice(-count).join(' ');
       if (resolveRow(data, name).row) return `Waiting for the ${column.name} value for ${name}.`;

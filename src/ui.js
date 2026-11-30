@@ -327,12 +327,15 @@ function apply(options) {
   const live = options?.live === true;
   if (!live && speech.listening()) { speech.stop(); return false; }
   if (field.value === lastApplied) { announce('This text was already applied. Edit it to apply another change.'); return false; }
-  const heard = field.value;
+  const transcript = options?.heard ? options : speech.transcriptInfo();
+  const heard = transcript?.heard ?? field.value;
+  const used = transcript?.used;
+  const reportTranscript = live || Boolean(used);
   const spoken = splitTrigger(field.value);
   if (spoken.apply) { field.value = spoken.text; speech.syncField(); }
   const result = execute(session, field.value, entryOptions());
-  if (result.help) { showHelp(); announce(live ? voiceResultMessage(heard, result.message) : result.message); field.value = ''; speech.syncField(); return true; }
-  if (!result.ok) { announce(live ? voiceResultMessage(heard, `${result.message} Say it again.`) : result.message); field.focus(); return false; }
+  if (result.help) { showHelp(); announce(reportTranscript ? voiceResultMessage(heard, result.message, used) : result.message); field.value = ''; speech.syncField(); return true; }
+  if (!result.ok) { announce(reportTranscript ? voiceResultMessage(heard, `${result.message} Say it again.`, used) : result.message); field.focus(); return false; }
   session = result.session;
   changed = result.changed || [];
   lastApplied = null;
@@ -343,7 +346,7 @@ function apply(options) {
   if (result.mode) setMode(result.mode, result.columnId);
   renderTable();
   const message = withSaveWarning(result.message, saved);
-  announce(live ? voiceResultMessage(heard, message) : message);
+  announce(reportTranscript ? voiceResultMessage(heard, message, used) : message);
   if (changed.length) selectCell(changed.at(-1).rowId, changed.at(-1).columnId, false);
   field.focus();
   return true;
@@ -361,7 +364,11 @@ function showHelp() {
 }
 
 const speech = setupSpeech({ field, button: $('listen'), announce, onTextChange: () => { lastApplied = null; }, onVoiceApply: apply,
-  autoApply: () => $('auto-apply').checked, pending: text => pendingEntry(session, text, entryOptions()) });
+  validateTranscript: text => {
+    const result = execute(session, splitTrigger(text).text, entryOptions());
+    return result.ok ? (result.changed ?? []).map(change => ({ rowId: change.rowId, columnId: change.columnId,
+      value: result.session.data.rows.find(row => row.id === change.rowId)?.cells[change.columnId] })) : null;
+  }, autoApply: () => $('auto-apply').checked, pending: text => pendingEntry(session, text, entryOptions()) });
 field.addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); apply(); }
 });

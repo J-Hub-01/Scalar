@@ -36,6 +36,7 @@ export function parseNumber(raw, max) {
 }
 
 export const isBlankWord = word => /^(?:empty|skip)$/i.test(word);
+const ordinal = word => /^(\d+)(?:st|nd|rd|th)$/i.exec(word)?.[1] ?? null;
 const isId = word => /^(?=.*\d)[\p{L}\p{N}\/-]+$/u.test(word);
 const isLetter = word => /^\p{L}$/u.test(word);
 
@@ -94,9 +95,14 @@ function splitGlued(words, pos, columns, index) {
   return splits.length ? { parts: splits[0] } : null;
 }
 
-function takeNumber(words, max) {
+function takeNumber(words, max, allowOrdinal = false) {
   if (isBlankWord(words[0])) return { value: '', count: 1 };
   if (/^absent$/i.test(words[0])) return { value: 'Absent', count: 1 };
+  if (allowOrdinal && ordinal(words[0]) !== null) {
+    const value = ordinal(words[0]);
+    return max !== undefined && Number(value) > max
+      ? { error: `“${words[0]}” exceeds maximum ${max}.` } : { value, count: 1 };
+  }
   for (let count = Math.min(words.length, 8); count >= 1; count--) {
     const phrase = words.slice(0, count).join(' ');
     const value = parseNumber(phrase);
@@ -110,7 +116,7 @@ function takeNumber(words, max) {
 }
 
 function isValueToken(word) {
-  return isBlankWord(word) || parseNumber(word) !== null || /^absent$/i.test(word) || isId(word);
+  return isBlankWord(word) || parseNumber(word) !== null || ordinal(word) !== null || /^absent$/i.test(word) || isId(word);
 }
 
 function takeText(words, nextColumn, firstColumn, separated, preceded) {
@@ -125,7 +131,7 @@ function takeText(words, nextColumn, firstColumn, separated, preceded) {
     if (boundary && isBlankWord(words[specialAt])) {
       return { value: words.slice(0, specialAt).join(' '), count: specialAt };
     }
-    if (boundary?.kind === 'number' && parseNumber(words[specialAt]) !== null) {
+    if (boundary?.kind === 'number' && (parseNumber(words[specialAt]) !== null || ordinal(words[specialAt]) !== null)) {
       return { value: words.slice(0, specialAt).join(' '), count: specialAt };
     }
     if (boundary?.kind === 'id' && isId(words[specialAt])) {
@@ -299,7 +305,7 @@ export function parseFill(data, column, raw, startRow = 0) {
         pos += nameCount;
       }
       const rest = words.slice(pos);
-      const taken = column.kind === 'number' ? takeNumber(rest, column.max) : column.kind === 'id' ? takeId(rest, null) : { value: rest.join(' '), count: rest.length };
+      const taken = column.kind === 'number' ? takeNumber(rest, column.max, true) : column.kind === 'id' ? takeId(rest, null) : { value: rest.join(' '), count: rest.length };
       if (taken?.error) throw new Error(`Row ${cursor + 1}, ${column.name}: ${taken.error}`);
       if (!taken || !taken.count) {
         const name = words.slice(pos, -1).join(' ');
@@ -335,7 +341,7 @@ export function splitTrigger(raw) {
   return TRIGGER.test(text) && body ? { text: body, apply: true } : { text, apply: false };
 }
 
-const isSpokenValue = word => /^(?:absent|empty|skip)$/i.test(word) || parseNumber(word) !== null;
+const isSpokenValue = word => /^(?:absent|empty|skip)$/i.test(word) || parseNumber(word) !== null || ordinal(word) !== null;
 
 // Removes punctuation and joining words that dictation tools commonly add between name and mark.
 export function tidyFill(data, raw) {

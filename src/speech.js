@@ -1,17 +1,45 @@
-import { splitTrigger } from './parser.js';
+import { parseNumber, splitTrigger } from './parser.js';
 
-export const voiceResultMessage = (raw, message) => `Heard: "${raw}". ${message}`;
+export const voiceResultMessage = (raw, message, used) => `Heard: "${raw}". ${used && used !== raw ? `Used: "${used}". ` : ''}${message}`;
 
-export function setupSpeech({ field, button, announce, onTextChange = () => {}, onVoiceApply = () => false, autoApply = () => false, pending = () => null, pause = 350, insertPause = 350 }) {
+export function setupSpeech({ field, button, announce, onTextChange = () => {}, onVoiceApply = () => false, validateTranscript = () => null, autoApply = () => false, pending = () => null, pause = 350, insertPause = 350 }) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let active = null;
   let lastValue = field.value;
   let insertion = null;
   let failed = null;
+  let lastAlternative = null;
   let timer = null;
   const cancelTimer = () => { clearTimeout(timer); timer = null; };
 
   const join = (left, right) => `${left}${left && !/\s$/.test(left) && right ? ' ' : ''}${right}`;
+  function numbers(text) {
+    const words = String(text).match(/[\p{L}\p{N}.]+/gu) ?? [];
+    const values = [];
+    for (let at = 0; at < words.length; at++) {
+      const ordinal = /^(\d+)(?:st|nd|rd|th)$/i.exec(words[at]);
+      if (ordinal) { values.push(ordinal[1]); continue; }
+      for (let count = Math.min(4, words.length - at); count >= 1; count--) {
+        const value = parseNumber(words.slice(at, at + count).join(' '));
+        if (value === null) continue;
+        values.push(value);
+        at += count - 1;
+        break;
+      }
+    }
+    return JSON.stringify(values);
+  }
+  function chooseFinal(result, before) {
+    const top = result[0]?.transcript?.trim() || '';
+    if (result.length < 2 || validateTranscript(join(before, top)) !== null) return { text: top, used: false };
+    const valid = Array.from(result).slice(1).map(choice => choice?.transcript?.trim() || '')
+      .map(text => ({ text, changes: validateTranscript(join(before, text)) }))
+      .filter(choice => choice.changes !== null);
+    if (!valid.length || valid.some(choice => numbers(choice.text) !== numbers(top))) return { text: top, used: false };
+    const signature = changes => JSON.stringify([...changes].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+    if (!valid.every(choice => signature(choice.changes) === signature(valid[0].changes))) return { text: top, used: false };
+    return { text: valid[0].text, used: true };
+  }
 
   // Applies a finished phrase without stopping the microphone, so the next phrase can follow at once.
   function applyPhrase(attempt) {
@@ -25,10 +53,11 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
       const waiting = pending(text);
       attempt.waiting = Boolean(waiting);
       if (waiting) { announce(waiting); return; }
-      failed = onVoiceApply({ live: true }) ? null : field.value;
+      failed = onVoiceApply({ live: true, ...(attempt.usedAlternative ? { heard: attempt.topCompleted, used: field.value } : {}) }) ? null : field.value;
     }
     attempt.waiting = false;
-    attempt.before = attempt.completed = attempt.current = '';
+    attempt.before = attempt.completed = attempt.current = attempt.topCompleted = '';
+    attempt.usedAlternative = false;
     lastValue = field.value;
     insertion = null;
   }
@@ -51,7 +80,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     if (attempt.stopping && (splitTrigger(finalText).apply || autoApply() && attempt.completed && finalText !== failed)) {
       insertion = null;
       field.value = finalText;
-      const applied = onVoiceApply({ live: true });
+      const applied = onVoiceApply({ live: true, ...(attempt.usedAlternative ? { heard: attempt.topCompleted, used: field.value } : {}) });
       lastValue = field.value;
       if (applied && attempt.resume) toggle(true);
     }
@@ -76,6 +105,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     const recognition = new Recognition();
     attempt.recognition = recognition;
     recognition.lang = 'en-IN';
+    recognition.maxAlternatives = 5;
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = event => {
@@ -86,7 +116,11 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
       const start = Math.max(event.resultIndex ?? 0, attempt.processed);
       for (let index = start; index < results.length; index++) {
         if (results[index].isFinal === false) continue;
-        newFinal = join(newFinal, results[index][0]?.transcript?.trim() || '');
+        const top = results[index][0]?.transcript?.trim() || '';
+        const choice = chooseFinal(results[index], join(attempt.before, join(attempt.completed, newFinal)));
+        newFinal = join(newFinal, choice.text);
+        attempt.topCompleted = join(attempt.topCompleted, top);
+        attempt.usedAlternative ||= choice.used;
         attempt.processed = index + 1;
       }
       const interim = results.slice(attempt.processed).filter(result => result.isFinal === false)
@@ -95,11 +129,14 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
       attempt.completed = join(attempt.completed, newFinal).trim();
       attempt.current = interim;
       field.value = join(attempt.before, join(attempt.completed, attempt.current).trim());
+      lastAlternative = attempt.usedAlternative && !attempt.current
+        ? { heard: attempt.topCompleted, used: field.value } : null;
       lastValue = field.value;
       onTextChange();
       if (!attempt.stopping && newFinal && !interim && splitTrigger(field.value).apply) {
-        failed = onVoiceApply({ live: true }) ? null : field.value;
-        attempt.before = attempt.completed = attempt.current = '';
+        failed = onVoiceApply({ live: true, ...(attempt.usedAlternative ? { heard: attempt.topCompleted, used: field.value } : {}) }) ? null : field.value;
+        attempt.before = attempt.completed = attempt.current = attempt.topCompleted = '';
+        attempt.usedAlternative = false;
         lastValue = field.value;
         insertion = null;
       } else if (!attempt.stopping && autoApply() && newFinal && !interim) {
@@ -135,7 +172,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     if (active) { stop(); return; }
     if (!Recognition) { announce('Live listen is unsupported in this browser.'); return; }
     // Text that already failed is replaced by the next phrase instead of being added to.
-    const attempt = { before: field.value === failed ? '' : field.value, completed: '', current: '', stopping: false, recognition: null, restartTimer: null, restarts: [] };
+    const attempt = { before: field.value === failed ? '' : field.value, completed: '', current: '', topCompleted: '', usedAlternative: false, stopping: false, recognition: null, restartTimer: null, restarts: [] };
     active = attempt;
     try {
       startSession(attempt);
@@ -148,6 +185,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
 
   field.addEventListener('input', event => {
     cancelTimer();
+    lastAlternative = null;
     if (active) {
       const attempt = active;
       active = null;
@@ -183,11 +221,13 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
   return {
     listening: () => !!active,
     stop,
-    syncField() { lastValue = field.value; insertion = null; },
+    transcriptInfo: () => lastAlternative?.used === field.value ? lastAlternative : null,
+    syncField() { lastValue = field.value; insertion = null; lastAlternative = null; },
     undoText() {
       if (insertion === null) { announce('No dictated or pasted insertion to undo.'); return; }
       field.value = insertion;
       insertion = null;
+      lastAlternative = null;
       lastValue = field.value;
       onTextChange();
       field.focus();
