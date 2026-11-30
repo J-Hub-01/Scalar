@@ -21,7 +21,21 @@ let editing = null;
 let menuColumnId = null;
 let lastApplied = null;
 
-function announce(message) { $('message').textContent = message; }
+function announce(message) {
+  const status = $('message');
+  const marker = '· Undo';
+  const at = message.indexOf(marker);
+  if (at < 0) { status.textContent = message; return; }
+  const undo = document.createElement('button');
+  undo.type = 'button';
+  undo.textContent = 'Undo';
+  undo.addEventListener('click', () => $('undo-change').click());
+  status.replaceChildren(
+    document.createTextNode(`${message.slice(0, at).trimEnd()} · `),
+    undo,
+    document.createTextNode(message.slice(at + marker.length))
+  );
+}
 function persist() { return !storage || saveSession(storage, session); }
 function withSaveWarning(message, saved) { return saved ? message : `${message} Warning: this change could not be saved in this browser.`; }
 function mode() { return document.querySelector('input[name="mode"]:checked').value; }
@@ -207,9 +221,6 @@ function renderTable() {
   addButton.addEventListener('click', () => openColumnMenu(null));
   addHeader.append(addButton);
   headerRow.append(addHeader);
-  const actionHeader = document.createElement('th');
-  actionHeader.textContent = 'Row';
-  headerRow.append(actionHeader);
   head.append(headerRow);
   table.append(head);
   const body = document.createElement('tbody');
@@ -358,15 +369,20 @@ $('add-row').addEventListener('click', () => {
   commit(data, 'Added one row · Undo', [], column ? { rowId: row.id, columnId: column.id } : null);
 });
 $('load-example').addEventListener('click', () => {
+  $('fill-column').value = '';
   commit(exampleTable(), 'Loaded example class · Undo');
+  $('sample-fill').hidden = false;
   $('load-example').blur();
   field.focus();
 });
 $('empty-import').addEventListener('click', () => $('import-file').click());
 $('empty-add-row').addEventListener('click', () => $('add-row').click());
-for (const button of document.querySelectorAll('[data-example]')) button.addEventListener('click', () => {
-  field.value = button.dataset.example;
+$('sample-fill').addEventListener('click', () => {
+  field.value = 'Om 15, Neha 18';
   speech.syncField();
+  document.querySelector('input[name="mode"][value="fill"]').checked = true;
+  $('fill-column').value = session.data.columns.find(column => column.name === 'Maths')?.id || preferredFillColumn(session.data) || '';
+  renderHint();
   field.focus();
 });
 $('add-column').addEventListener('click', () => openColumnMenu(null));
@@ -394,6 +410,7 @@ $('import-file').addEventListener('change', async event => {
   if (!file) return;
   try {
     const data = importCsv(await file.text());
+    $('fill-column').value = '';
     commit(data, `Imported ${data.rows.length} rows · Undo`);
     $('import-button').focus();
   } catch (error) { announce(`Import failed: ${error.message}`); }
@@ -414,7 +431,9 @@ $('download').addEventListener('click', () => {
 });
 $('clear-table').addEventListener('click', () => {
   if (!window.confirm('Clear the entire table? You can undo this change.')) return;
+  $('fill-column').value = '';
   commit(emptyTable(), 'Cleared table · Undo');
+  $('sample-fill').hidden = true;
   $('clear-table').focus();
 });
 $('help-button').addEventListener('click', () => {

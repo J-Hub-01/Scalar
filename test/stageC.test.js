@@ -33,8 +33,8 @@ test('Number inclusion defaults to maximum presence; average and rank require al
   setCell(data, b.id, maths.id, 9);
   setCell(data, b.id, science.id, 8);
   assert.equal(calculated(data).get(a.id).total, '10');
-  assert.equal(calculated(data).get(a.id).average, '');
-  assert.equal(calculated(data).get(a.id).rank, '');
+  assert.equal(calculated(data).get(a.id).average, 'Incomplete');
+  assert.equal(calculated(data).get(a.id).rank, 'Incomplete');
   assert.equal(calculated(data).get(b.id).average, '8.5');
   assert.equal(calculated(data).get(b.id).rank, '1');
 });

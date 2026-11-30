@@ -155,11 +155,12 @@ export function calculated(data) {
     const complete = columns.length > 0 && values.length === columns.length;
     scores.set(row.id, {
       total: total === null ? '' : String(Number(total.toFixed(6))),
-      average: !complete ? '' : String(Number((total / values.length).toFixed(2))),
-      rank: ''
+      average: !columns.length ? '' : !complete ? 'Incomplete' : String(Number((total / values.length).toFixed(2))),
+      rank: !columns.length ? '' : !complete ? 'Incomplete' : ''
     });
   }
-  const sorted = data.rows.filter(row => scores.get(row.id).average !== '').sort((a, b) => Number(scores.get(b.id).total) - Number(scores.get(a.id).total));
+  const sorted = data.rows.filter(row => scores.get(row.id).average !== '' && scores.get(row.id).average !== 'Incomplete')
+    .sort((a, b) => Number(scores.get(b.id).total) - Number(scores.get(a.id).total));
   sorted.forEach((row, index) => {
     const previous = sorted[index - 1];
     scores.get(row.id).rank = previous && scores.get(previous.id).total === scores.get(row.id).total ? scores.get(previous.id).rank : String(index + 1);

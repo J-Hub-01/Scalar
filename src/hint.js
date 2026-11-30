@@ -8,7 +8,7 @@ export function preferredFillColumn(data) {
 function example(column) {
   if (column.kind === 'id') return 'E25543';
   if (column.kind === 'number') return column.max === undefined ? '15' : String(Math.min(15, column.max));
-  return column.name.toLowerCase().includes('name') ? 'Om' : column.name;
+  return 'Asha';
 }
 
 export function entryGuide(data, mode, columnId, selected) {

@@ -16,6 +16,7 @@ test('entry guide follows editable columns and the next empty row', () => {
   assert.match(guide.hint, /row 2.*Name/);
   assert.match(guide.hint, /Name → Roll No → Maths/);
   assert.match(guide.placeholder, /Roll No|E25543/);
+  assert.doesNotMatch(guide.placeholder, /Maths|Roll No|Name/);
   const fill = entryGuide(data, 'fill', maths.id, { rowId: empty.id, columnId: maths.id });
   assert.match(fill.hint, /row 2.*Maths/);
 });

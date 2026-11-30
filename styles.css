@@ -39,6 +39,9 @@ main { height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 8
 #undo-text { font-size: .8rem; }
 #message { margin: 0; padding: 7px 10px; border-left: 3px solid var(--teal); border-radius: 3px; background: #e7f4f2; font-size: .9rem; }
 #message:empty { display: none; }
+#message button { min-height: 26px; padding: 2px 7px; margin-left: 3px; color: var(--teal-dark); }
+#sample-fill { min-height: 25px; padding: 2px 7px; margin-top: 3px; font-size: .78rem; }
+#sample-fill[hidden] { display: none; }
 .table-section { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 9px; }
 .table-toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .table-toolbar button { min-height: 32px; font-size: .85rem; }
@@ -48,7 +51,7 @@ main { height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 8
 #data-table { border-collapse: separate; border-spacing: 0; min-width: min(100%, 720px); width: max-content; }
 #data-table th, #data-table td { border-right: 1px solid #dce6e6; border-bottom: 1px solid #dce6e6; padding: 6px 9px; min-width: 112px; height: 36px; text-align: left; }
 #data-table th { position: sticky; top: 0; z-index: 2; background: #e8f2f1; color: #23494d; white-space: nowrap; height: 50px; }
-#data-table th[data-kind="serial"] { min-width: 66px; width: 66px; }
+#data-table th[data-kind="serial"] { min-width: 92px; width: 92px; }
 #data-table th[data-kind="id"] { min-width: 135px; }
 #data-table th[data-kind="text"] { min-width: 190px; }
 #data-table th[data-kind="number"], #data-table th[data-kind="total"], #data-table th[data-kind="average"], #data-table th[data-kind="rank"] { min-width: 108px; }
@@ -67,8 +70,8 @@ main { height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 8
 #column-menu[hidden], #help-panel[hidden], #maximum-wrap[hidden], #include-wrap[hidden] { display: none; }
 #include-wrap { align-self: center; flex-direction: row !important; align-items: center; }
 #include-wrap input { min-height: auto !important; }
-#data-table .frozen-serial { position: sticky; left: 0; min-width: 66px; width: 66px; max-width: 66px; z-index: 3; background: #edf6f5; }
-#data-table .frozen-first { position: sticky; left: 66px; z-index: 3; background: #fff; }
+#data-table .frozen-serial { position: sticky; left: 0; min-width: 92px; width: 92px; max-width: 92px; z-index: 3; background: #edf6f5; }
+#data-table .frozen-first { position: sticky; left: 92px; z-index: 3; background: #fff; }
 #data-table th.frozen-serial, #data-table th.frozen-first { z-index: 5; background: #e8f2f1; }
 #data-table tbody tr:nth-child(even) .frozen-first { background: #f7faf9; }
 #column-menu label { display: flex; flex-direction: column; gap: 3px; font-size: .8rem; font-weight: 700; }
