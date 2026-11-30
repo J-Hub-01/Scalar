@@ -210,19 +210,49 @@ function distance(a, b) {
   return matrix[x.length][y.length];
 }
 
+function spokenKey(value) {
+  return norm(value).replace(/sh/g, 's').replace(/th/g, 't').replace(/ee/g, 'i')
+    .replace(/y/g, 'i').replace(/v/g, 'w').replace(/(.)\1+/g, '$1');
+}
+
+function rowNames(data, row) {
+  return data.columns.filter(column => ['id', 'text'].includes(column.kind) && row.cells[column.id])
+    .flatMap(column => {
+      const name = row.cells[column.id];
+      return [name, name.split(' ')[0]];
+    });
+}
+
+function displayName(data, row) {
+  const column = data.columns.find(item => item.kind === 'text' && row.cells[item.id]);
+  return column ? row.cells[column.id] : rowNames(data, row)[0];
+}
+
 export function resolveRow(data, input) {
   const wanted = norm(input);
-  const candidates = data.rows.filter(row => data.columns.some(column => ['id', 'text'].includes(column.kind) && {
-    constValue: row.cells[column.id]
-  }.constValue && norm(row.cells[column.id]) === wanted));
+  const candidates = data.rows.filter(row => rowNames(data, row).some(name => norm(name) === wanted));
   if (candidates.length === 1) return { row: candidates[0] };
   if (candidates.length > 1) return { error: `“${input}” matches more than one row.` };
-  const first = data.rows.filter(row => data.columns.some(column => ['id', 'text'].includes(column.kind) && norm(row.cells[column.id]).split(' ')[0] === wanted));
-  if (first.length === 1) return { row: first[0] };
-  if (first.length > 1) return { error: `“${input}” matches more than one row.` };
-  const names = data.rows.flatMap(row => data.columns.filter(column => ['id', 'text'].includes(column.kind) && row.cells[column.id]).map(column => row.cells[column.id]));
-  const near = names.find(name => distance(name, input) <= 2 || distance(name.split(' ')[0], input) <= 1);
-  return { error: near ? `Row “${input}” was not found. Did you mean “${near}”? Nothing changed.` : `Row “${input}” was not found. Nothing changed.` };
+  if (/\s.*\d/.test(input)) return { error: `Row “${input}” was not found. Nothing changed.` };
+  const key = spokenKey(input);
+  const kinds = /\d/.test(input) ? ['id'] : ['text'];
+  const ranked = data.rows.map(row => {
+    const names = data.columns.filter(column => kinds.includes(column.kind) && row.cells[column.id])
+      .flatMap(column => [row.cells[column.id], row.cells[column.id].split(' ')[0]]);
+    const score = Math.min(...names.map(name => {
+      const other = spokenKey(name);
+      return distance(key, other) / Math.max(key.length, other.length, 1);
+    }));
+    return { row, score };
+  }).filter(item => item.score <= 0.5).sort((a, b) => a.score - b.score);
+  const near = ranked.filter(item => item.score <= (ranked[0]?.score ?? 0) + 0.25);
+  if (ranked[0]?.score <= 0.35 && near.length === 1) {
+    return { row: ranked[0].row, correction: `Heard “${input}” → ${displayName(data, ranked[0].row)}` };
+  }
+  const suggestions = (near.length ? near : ranked).slice(0, 3).map(item => displayName(data, item.row));
+  return { error: suggestions.length
+    ? `Row “${input}” is unclear. Did you mean ${suggestions.map(name => `“${name}”`).join(' or ')}? Nothing changed.`
+    : `Row “${input}” was not found. Nothing changed.` };
 }
 
 export function parseFill(data, column, raw, startRow = 0) {
@@ -240,6 +270,7 @@ export function parseFill(data, column, raw, startRow = 0) {
   }
   const changes = [];
   const skipped = [];
+  const corrections = [];
   const namedRows = new Set();
   let cursor = startRow;
   for (const piece of groups) {
@@ -250,6 +281,7 @@ export function parseFill(data, column, raw, startRow = 0) {
     let pos = 0;
     while (pos < words.length) {
       let found = null;
+      let correction = null;
       let nameCount = 0;
       for (let count = words.length - pos - 1; count >= 1; count--) {
         const nameWords = words.slice(pos, pos + count);
@@ -257,9 +289,10 @@ export function parseFill(data, column, raw, startRow = 0) {
         if (!result.row && nameWords.length === 2 && isLetter(nameWords[0]) && /^\d+$/.test(nameWords[1])) {
           result = resolveRow(data, nameWords.join(''));
         }
-        if (result.row) { found = result.row; nameCount = count; break; }
+        if (result.row) { found = result.row; correction = result.correction; nameCount = count; break; }
       }
       if (found) {
+        if (correction) corrections.push(correction);
         if (namedRows.has(found.id)) throw new Error(`Row ${data.rows.findIndex(row => row.id === found.id) + 1}, ${column.name}: named twice in one batch.`);
         namedRows.add(found.id);
         cursor = data.rows.findIndex(row => row.id === found.id);
@@ -276,7 +309,7 @@ export function parseFill(data, column, raw, startRow = 0) {
       if (cursor >= data.rows.length) throw new Error(`Row ${cursor + 1}, ${column.name}: no row exists.`);
       const row = data.rows[cursor];
       const existing = row.cells[column.id];
-      if (existing && existing !== taken.value) throw new Error(`Row ${cursor + 1}, ${column.name}: already filled. Nothing changed.`);
+      if (existing && existing !== taken.value) throw new Error(`Row ${cursor + 1}, ${column.name}: already filled.${correction ? ` Did you mean “${displayName(data, row)}”?` : ''} Nothing changed.`);
       if (changes.some(change => change.rowId === row.id)) throw new Error(`Row ${cursor + 1}, ${column.name}: named twice in one batch.`);
       if (existing) {
         const nameColumn = data.columns.find(item => item.kind === 'text' && row.cells[item.id]);
@@ -290,6 +323,7 @@ export function parseFill(data, column, raw, startRow = 0) {
     }
   }
   Object.defineProperty(changes, 'skipped', { value: skipped });
+  Object.defineProperty(changes, 'corrections', { value: [...new Set(corrections)] });
   return changes;
 }
 

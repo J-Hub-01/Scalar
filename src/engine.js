@@ -55,20 +55,23 @@ function columnByName(data, name) {
 function changeCommand(data, target, raw) {
   const words = target.split(/\s+/);
   let selected;
+  let lookupError;
   for (let at = 1; at < words.length; at++) {
     const rowName = words.slice(0, at).join(' ');
     const columnName = words.slice(at).join(' ');
-    const row = resolveRow(data, rowName).row;
     const column = data.columns.find(item => norm(item.name) === norm(columnName));
-    if (row && column) { selected = { row, column }; break; }
+    if (!column) continue;
+    const result = resolveRow(data, rowName);
+    if (result.row) { selected = { row: result.row, column, correction: result.correction }; break; }
+    lookupError = result.error;
   }
-  if (!selected) throw new Error('Row or column was not found or was ambiguous. Nothing changed.');
+  if (!selected) throw new Error(lookupError ?? 'Row or column was not found or was ambiguous. Nothing changed.');
   const value = /^(?:empty|skip)$/i.test(raw) ? '' : selected.column.kind === 'number'
     ? /^absent$/i.test(raw) ? 'Absent' : parseNumber(raw, selected.column.max)
     : raw;
   if (value === null) throw new Error(`“${raw}” is not one valid value for ${selected.column.name}.`);
   setCell(data, selected.row.id, selected.column.id, value);
-  return { rowId: selected.row.id, columnId: selected.column.id };
+  return { rowId: selected.row.id, columnId: selected.column.id, correction: selected.correction };
 }
 
 function rowLabel(data, row) {
@@ -152,7 +155,7 @@ export function execute(session, raw, options = {}) {
     }
     if (command.type === 'change') {
       const changed = changeCommand(data, command.target, command.value);
-      return { ok: true, session: commitData(session, data), message: 'Changed one cell · Undo', changed: [changed] };
+      return { ok: true, session: commitData(session, data), message: `Changed one cell${changed.correction ? ` (${changed.correction})` : ''} · Undo`, changed: [changed] };
     }
     if (command.type === 'rowsMode') return { ok: true, session, mode: 'rows', message: 'Add rows selected. Speak values in column order.' };
     const target = command.type === 'fill' ? fillTarget(data, command.rest) : null;
@@ -170,8 +173,9 @@ export function execute(session, raw, options = {}) {
       const changes = parseFill(data, column, column.kind === 'number' ? tidyFill(data, body) : body, startRow);
       for (const change of changes) setCell(data, change.rowId, change.columnId, change.value);
       const skipped = changes.skipped.length ? ` (${changes.skipped.join('; ')})` : '';
-      if (!changes.length) return { ok: true, session, mode: 'fill', columnId: column.id, message: `${changes.skipped.join('; ')}.`, changed: [] };
-      return { ok: true, session: commitData(session, data), mode: 'fill', columnId: column.id, message: `Filled ${changes.length} cell${changes.length === 1 ? '' : 's'}${skipped} · Undo`, changed: changes };
+      const corrections = changes.corrections.length ? ` (${changes.corrections.join('; ')})` : '';
+      if (!changes.length) return { ok: true, session, mode: 'fill', columnId: column.id, message: `${changes.skipped.join('; ')}${corrections}.`, changed: [] };
+      return { ok: true, session: commitData(session, data), mode: 'fill', columnId: column.id, message: `Filled ${changes.length} cell${changes.length === 1 ? '' : 's'}${corrections}${skipped} · Undo`, changed: changes };
     }
     let rows;
     try { rows = parseRows(data, command.body); }

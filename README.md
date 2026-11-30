@@ -46,7 +46,7 @@ You can type the same text and press Enter instead.
 - With **Apply automatically** on (default), dictated entries apply after a short pause, and an unfinished row waits for the rest. Untick it to check text before applying. Typed text applies only with Enter or **Apply**.
 - Numbers run together by speech recognition (such as `1312` for two marks out of 20) are split only when exactly one reading fits the maxima, and the message shows the split. Otherwise nothing changes.
 - A batch is all or nothing: one value above the maximum, unknown name or ambiguous name changes nothing.
-- A similar-sounding name is suggested, never chosen for you.
+- Close names are matched automatically when exactly one existing name is similar; Undo reverses it.
 - Bulk entry does not overwrite filled cells. Edit the cell or use `Change`.
 - Every change can be undone.
 

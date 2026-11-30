@@ -121,7 +121,7 @@ test('a recognizer restart during the pause does not drop the next phrase', asyn
   mic.listeners.click();
   mic.hear('Om 15');
   mic.instances.at(-1).onend();
-  await wait(30);
+  await wait(330);
   const results = [Object.assign([{ transcript: 'Neha 18' }], { isFinal: true })];
   mic.instances.at(-1).onresult({ results });
   await wait(30);

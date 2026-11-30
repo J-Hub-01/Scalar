@@ -36,6 +36,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
   function finish(attempt, message) {
     if (active !== attempt) return;
     cancelTimer();
+    clearTimeout(attempt.restartTimer);
     const finalText = join(attempt.before, attempt.completed).trim();
     const shown = join(finalText, attempt.current).trim();
     field.value = shown;
@@ -56,6 +57,21 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     }
   }
 
+  function restart(attempt) {
+    if (attempt.stopping || attempt.restartTimer) return;
+    attempt.current = '';
+    attempt.restartTimer = setTimeout(() => {
+      attempt.restartTimer = null;
+      if (active !== attempt || attempt.stopping) return;
+      const now = Date.now();
+      attempt.restarts = attempt.restarts.filter(time => now - time < 10000);
+      if (attempt.restarts.length >= 5) { finish(attempt, 'Mic stopped, press Live listen'); return; }
+      attempt.restarts.push(now);
+      try { startSession(attempt); }
+      catch (error) { finish(attempt, `Listening stopped: ${error.message || 'could not restart'}.`); }
+    }, 300);
+  }
+
   function startSession(attempt) {
     const recognition = new Recognition();
     attempt.recognition = recognition;
@@ -63,7 +79,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = event => {
-      if (active !== attempt) return;
+      if (active !== attempt || attempt.recognition !== recognition) return;
       cancelTimer();
       const results = Array.from(event.results);
       let newFinal = '';
@@ -82,24 +98,23 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
       lastValue = field.value;
       onTextChange();
       if (!attempt.stopping && newFinal && !interim && splitTrigger(field.value).apply) {
-        attempt.resume = true;
-        stop();
+        failed = onVoiceApply({ live: true }) ? null : field.value;
+        attempt.before = attempt.completed = attempt.current = '';
+        lastValue = field.value;
+        insertion = null;
       } else if (!attempt.stopping && autoApply() && newFinal && !interim) {
         timer = setTimeout(() => applyPhrase(attempt), pause);
       }
     };
     recognition.onerror = event => {
-      if (active !== attempt || event.error === 'no-speech') return;
-      finish(attempt, `Listening stopped: ${event.error || 'recognition error'}.`);
+      if (active !== attempt || attempt.recognition !== recognition || attempt.stopping) return;
+      if (['no-speech', 'aborted', 'network'].includes(event.error)) restart(attempt);
+      else finish(attempt, `Listening stopped: ${event.error || 'recognition error'}.`);
     };
     recognition.onend = () => {
-      if (active !== attempt) return;
+      if (active !== attempt || attempt.recognition !== recognition) return;
       if (attempt.stopping) finish(attempt, 'Listening stopped.');
-      else {
-        attempt.current = '';
-        try { startSession(attempt); }
-        catch (error) { finish(attempt, `Listening stopped: ${error.message || 'could not restart'}.`); }
-      }
+      else restart(attempt);
     };
     attempt.processed = 0;
     recognition.start();
@@ -108,6 +123,10 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
   function stop() {
     if (!active || active.stopping) return;
     active.stopping = true;
+    const waitingForRestart = Boolean(active.restartTimer);
+    clearTimeout(active.restartTimer);
+    active.restartTimer = null;
+    if (waitingForRestart) { finish(active, 'Listening stopped.'); return; }
     try { active.recognition.stop(); }
     catch { finish(active, 'Listening stopped.'); }
   }
@@ -116,7 +135,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     if (active) { stop(); return; }
     if (!Recognition) { announce('Live listen is unsupported in this browser.'); return; }
     // Text that already failed is replaced by the next phrase instead of being added to.
-    const attempt = { before: field.value === failed ? '' : field.value, completed: '', current: '', stopping: false, recognition: null };
+    const attempt = { before: field.value === failed ? '' : field.value, completed: '', current: '', stopping: false, recognition: null, restartTimer: null, restarts: [] };
     active = attempt;
     try {
       startSession(attempt);

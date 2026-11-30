@@ -153,6 +153,7 @@ test('recognition restart does not duplicate a processed final or lose the next'
   mic.instances[0].onresult(chromeEvent([result('Aman 16', true)], 0));
   await wait(25);
   mic.instances[0].onend();
+  await wait(330);
   assert.equal(mic.instances.length, 2);
   mic.instances[1].onresult(chromeEvent([result('Tara 19', true)], 0));
   await wait(25);

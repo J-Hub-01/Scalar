@@ -62,24 +62,28 @@ function setup() {
 }
 const say = (recognition, transcript, isFinal) => recognition.onresult({ results: [Object.assign([{ transcript }], { isFinal })] });
 
-test('a final spoken apply now applies once and keeps listening', () => {
+test('a final spoken apply now applies once and keeps listening', async () => {
   const app = setup();
   app.events.click();
   say(app.instances[0], 'Om 15 apply now', false);
   assert.equal(app.applied.length, 0);
   say(app.instances[0], 'Om 15 apply now', true);
   app.instances[0].onend();
+  await new Promise(resolve => setTimeout(resolve, 330));
   assert.deepEqual(app.applied, ['Om 15 apply now']);
   assert.equal(app.instances.length, 2);
 });
 
-test('a failed spoken apply stops listening, and errors never apply', () => {
+test('a failed spoken apply keeps listening, and errors never apply', async () => {
   const app = setup();
   app.fail();
   app.events.click();
   say(app.instances[0], 'Om 99 apply now', true);
-  app.instances[0].onend();
   assert.equal(app.instances.length, 1);
+  assert.equal(app.field.value, 'Om 99 apply now');
+  app.instances[0].onend();
+  await new Promise(resolve => setTimeout(resolve, 330));
+  assert.equal(app.instances.length, 2);
   const other = setup();
   other.events.click();
   say(other.instances[0], 'Om 15 apply now', false);

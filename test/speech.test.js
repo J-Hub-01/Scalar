@@ -23,12 +23,13 @@ function setup() {
   return { speech, field, label, fieldEvents, buttonEvents, documentEvents, instances, messages };
 }
 
-test('Live listen continues after a pause and keeps final words delivered after Stop', () => {
+test('Live listen continues after a pause and keeps final words delivered after Stop', async () => {
   const app = setup();
   app.buttonEvents.get('click')();
   const first = app.instances[0];
   first.onresult({ results: [[{ transcript: 'Om' }]] });
   first.onend();
+  await new Promise(resolve => setTimeout(resolve, 330));
   assert.equal(app.instances.length, 2);
   assert.equal(app.speech.listening(), true);
   app.speech.stop();
@@ -69,11 +70,12 @@ test('manual input while listening stops recognition without erasing typed text'
   assert.equal(app.speech.listening(), false);
 });
 
-test('no-speech pauses restart listening until Stop; multi-character typing has one Undo text', () => {
+test('no-speech pauses restart listening until Stop; multi-character typing has one Undo text', async () => {
   const app = setup();
   app.buttonEvents.get('click')();
   app.instances[0].onerror({ error: 'no-speech' });
   app.instances[0].onend();
+  await new Promise(resolve => setTimeout(resolve, 330));
   assert.equal(app.instances.length, 2);
   assert.equal(app.speech.listening(), true);
   app.speech.stop();
