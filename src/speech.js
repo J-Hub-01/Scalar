@@ -1,6 +1,8 @@
 import { splitTrigger } from './parser.js';
 
-export function setupSpeech({ field, button, announce, onTextChange = () => {}, onVoiceApply = () => false, autoApply = () => false, pending = () => null, pause = 1200, insertPause = 600 }) {
+export const voiceResultMessage = (raw, message) => `Heard: "${raw}". ${message}`;
+
+export function setupSpeech({ field, button, announce, onTextChange = () => {}, onVoiceApply = () => false, autoApply = () => false, pending = () => null, pause = 350, insertPause = 350 }) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let active = null;
   let lastValue = field.value;
@@ -12,12 +14,10 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
   const join = (left, right) => `${left}${left && !/\s$/.test(left) && right ? ' ' : ''}${right}`;
 
   // Applies a finished phrase without stopping the microphone, so the next phrase can follow at once.
-  function applyPhrase(attempt, recognition, seen) {
+  function applyPhrase(attempt) {
     if (active !== attempt || attempt.stopping || !autoApply()) return;
     const text = field.value.trim();
     if (!text) return;
-    // A restarted recognizer numbers its results from zero again.
-    const consumed = () => { attempt.skip = attempt.recognition === recognition ? seen : 0; };
     if (attempt.waiting && /(?:^|\s)(?:cancel|undo)[.!]?$/i.test(text)) {
       field.value = '';
       announce('Unfinished entry discarded. Nothing changed.');
@@ -28,7 +28,6 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
       failed = onVoiceApply({ live: true }) ? null : field.value;
     }
     attempt.waiting = false;
-    consumed();
     attempt.before = attempt.completed = attempt.current = '';
     lastValue = field.value;
     insertion = null;
@@ -37,9 +36,10 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
   function finish(attempt, message) {
     if (active !== attempt) return;
     cancelTimer();
-    const spoken = join(attempt.completed, attempt.current).trim();
-    field.value = join(attempt.before, spoken);
-    if (spoken) insertion = attempt.before;
+    const finalText = join(attempt.before, attempt.completed).trim();
+    const shown = join(finalText, attempt.current).trim();
+    field.value = shown;
+    if (shown) insertion = attempt.before;
     active = null;
     (button.querySelector('.button-label') || button).textContent = 'Live listen';
     lastValue = field.value;
@@ -47,9 +47,10 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     onTextChange();
     announce(message);
     // Only a deliberate stop may apply; listening resumes after a successful hands-free entry.
-    if (attempt.stopping && (splitTrigger(field.value).apply || autoApply() && spoken && field.value !== failed)) {
+    if (attempt.stopping && (splitTrigger(finalText).apply || autoApply() && attempt.completed && finalText !== failed)) {
       insertion = null;
-      const applied = onVoiceApply();
+      field.value = finalText;
+      const applied = onVoiceApply({ live: true });
       lastValue = field.value;
       if (applied && attempt.resume) toggle(true);
     }
@@ -64,18 +65,27 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     recognition.onresult = event => {
       if (active !== attempt) return;
       cancelTimer();
-      const heard = Array.from(event.results).slice(attempt.skip).map(result => result[0]?.transcript || '').join(' ').trim();
-      if (!heard && !attempt.current) return;
-      attempt.current = heard;
+      const results = Array.from(event.results);
+      let newFinal = '';
+      const start = Math.max(event.resultIndex ?? 0, attempt.processed);
+      for (let index = start; index < results.length; index++) {
+        if (results[index].isFinal === false) continue;
+        newFinal = join(newFinal, results[index][0]?.transcript?.trim() || '');
+        attempt.processed = index + 1;
+      }
+      const interim = results.slice(attempt.processed).filter(result => result.isFinal === false)
+        .map(result => result[0]?.transcript || '').join(' ').trim();
+      if (!newFinal && !interim && !attempt.current) return;
+      attempt.completed = join(attempt.completed, newFinal).trim();
+      attempt.current = interim;
       field.value = join(attempt.before, join(attempt.completed, attempt.current).trim());
       lastValue = field.value;
       onTextChange();
-      if (!attempt.stopping && Array.from(event.results).at(-1)?.isFinal && splitTrigger(field.value).apply) {
+      if (!attempt.stopping && newFinal && !interim && splitTrigger(field.value).apply) {
         attempt.resume = true;
         stop();
-      } else if (!attempt.stopping && autoApply() && Array.from(event.results).at(-1)?.isFinal) {
-        const seen = event.results.length;
-        timer = setTimeout(() => applyPhrase(attempt, recognition, seen), pause);
+      } else if (!attempt.stopping && autoApply() && newFinal && !interim) {
+        timer = setTimeout(() => applyPhrase(attempt), pause);
       }
     };
     recognition.onerror = event => {
@@ -84,15 +94,14 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {}, 
     };
     recognition.onend = () => {
       if (active !== attempt) return;
-      attempt.completed = join(attempt.completed, attempt.current).trim();
-      attempt.current = '';
       if (attempt.stopping) finish(attempt, 'Listening stopped.');
       else {
+        attempt.current = '';
         try { startSession(attempt); }
         catch (error) { finish(attempt, `Listening stopped: ${error.message || 'could not restart'}.`); }
       }
     };
-    attempt.skip = 0;
+    attempt.processed = 0;
     recognition.start();
   }
 

@@ -169,7 +169,9 @@ export function execute(session, raw, options = {}) {
       const body = target?.body ?? command.body;
       const changes = parseFill(data, column, column.kind === 'number' ? tidyFill(data, body) : body, startRow);
       for (const change of changes) setCell(data, change.rowId, change.columnId, change.value);
-      return { ok: true, session: commitData(session, data), mode: 'fill', columnId: column.id, message: `Filled ${changes.length} cell${changes.length === 1 ? '' : 's'} · Undo`, changed: changes };
+      const skipped = changes.skipped.length ? ` (${changes.skipped.join('; ')})` : '';
+      if (!changes.length) return { ok: true, session, mode: 'fill', columnId: column.id, message: `${changes.skipped.join('; ')}.`, changed: [] };
+      return { ok: true, session: commitData(session, data), mode: 'fill', columnId: column.id, message: `Filled ${changes.length} cell${changes.length === 1 ? '' : 's'}${skipped} · Undo`, changed: changes };
     }
     let rows;
     try { rows = parseRows(data, command.body); }
@@ -179,20 +181,45 @@ export function execute(session, raw, options = {}) {
     }
     const changed = [];
     const emptyRows = data.rows.filter(row => editableColumns(data).every(column => !row.cells[column.id]));
+    const skipped = [];
+    let emptyCursor = 0;
+    let added = 0;
+    let updated = 0;
     for (let index = 0; index < rows.length; index++) {
-      const row = emptyRows[index] ?? addRow(data);
+      const values = rows[index];
+      const idColumn = editableColumns(data).find(column => column.kind === 'id' && values[column.id]);
+      const textColumn = !idColumn && editableColumns(data).find(column => column.kind === 'text' && values[column.id]);
+      const matches = idColumn ? data.rows.filter(row => norm(row.cells[idColumn.id]) === norm(values[idColumn.id]))
+        : textColumn ? data.rows.filter(row => norm(row.cells[textColumn.id]) === norm(values[textColumn.id])) : [];
+      if (matches.length > 1) throw new Error(`Row ${index + 1}: “${values[(idColumn ?? textColumn).id]}” matches more than one row.`);
+      const existingRow = matches.length === 1 ? matches[0] : null;
+      const row = existingRow ?? emptyRows[emptyCursor++] ?? addRow(data);
+      if (!existingRow) added++;
+      let rowChanged = false;
       for (const column of editableColumns(data)) {
-        const value = rows[index][column.id] ?? '';
+        const value = values[column.id] ?? '';
+        if (!value) continue;
+        const existing = row.cells[column.id];
+        if (existing) {
+          if (existing !== value) throw new Error(`Row ${index + 1}, ${column.name}, “${value}”: already filled with “${existing}”.`);
+          skipped.push(`${column.kind === 'number' ? row.cells.name?.split(' ')[0] ?? rowLabel(data, row) : rowLabel(data, row)} already ${existing}`);
+          continue;
+        }
         try {
           setCell(data, row.id, column.id, value);
         } catch (error) {
           throw new Error(`Row ${index + 1}, ${column.name}, “${value}”: ${error.message}`);
         }
-        if (value) changed.push({ rowId: row.id, columnId: column.id });
+        changed.push({ rowId: row.id, columnId: column.id });
+        rowChanged = true;
       }
+      if (existingRow && rowChanged) updated++;
     }
     const note = rows.notes.length ? ` (${rows.notes.join('; ')})` : '';
-    return { ok: true, session: commitData(session, data), mode: 'rows', message: `Added ${rows.length} row${rows.length === 1 ? '' : 's'}${note} · Undo`, changed };
+    const summary = [added && `Added ${added} row${added === 1 ? '' : 's'}`, updated && `Updated ${updated} row${updated === 1 ? '' : 's'}`].filter(Boolean).join('; ');
+    const repeats = skipped.length ? ` (${skipped.join('; ')})` : '';
+    if (!summary) return { ok: true, session, mode: 'rows', message: `Already entered${repeats}.`, changed: [] };
+    return { ok: true, session: commitData(session, data), mode: 'rows', message: `${summary}${note}${repeats} · Undo`, changed };
   } catch (error) {
     return { ok: false, session, message: /Nothing changed\./.test(error.message) ? error.message : `${error.message} Nothing changed.` };
   }

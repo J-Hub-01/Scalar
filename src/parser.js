@@ -45,6 +45,9 @@ function splitParts(raw) {
 
 function takeId(words, nextColumn) {
   if (isBlankWord(words[0])) return { value: '', count: 1 };
+  if (nextColumn?.kind === 'text' && words.length === 1 && /\d\p{L}/u.test(words[0])) {
+    return { error: `Glued ID, name and marks in “${words[0]}” are unclear. Say the values separately.` };
+  }
   if (isLetter(words[0]) && /^\d+$/.test(words[1] ?? '')) {
     if (nextColumn?.kind !== 'text') return { error: 'A split ID needs a following Text column to mark its end.' };
     let count = 2;
@@ -236,6 +239,7 @@ export function parseFill(data, column, raw, startRow = 0) {
     } else groups.push(pieces[index]);
   }
   const changes = [];
+  const skipped = [];
   const namedRows = new Set();
   let cursor = startRow;
   for (const piece of groups) {
@@ -271,13 +275,21 @@ export function parseFill(data, column, raw, startRow = 0) {
       }
       if (cursor >= data.rows.length) throw new Error(`Row ${cursor + 1}, ${column.name}: no row exists.`);
       const row = data.rows[cursor];
-      if (row.cells[column.id]) throw new Error(`Row ${cursor + 1}, ${column.name}: already filled. Nothing changed.`);
+      const existing = row.cells[column.id];
+      if (existing && existing !== taken.value) throw new Error(`Row ${cursor + 1}, ${column.name}: already filled. Nothing changed.`);
       if (changes.some(change => change.rowId === row.id)) throw new Error(`Row ${cursor + 1}, ${column.name}: named twice in one batch.`);
-      changes.push({ rowId: row.id, columnId: column.id, value: taken.value });
+      if (existing) {
+        const nameColumn = data.columns.find(item => item.kind === 'text' && row.cells[item.id]);
+        const name = nameColumn && row.cells[nameColumn.id];
+        const first = name?.split(' ')[0];
+        const unique = first && data.rows.filter(item => norm(item.cells[nameColumn.id]).split(' ')[0] === norm(first)).length === 1;
+        skipped.push(`${name ? unique ? first : name : `row ${cursor + 1}`} already ${existing}`);
+      } else changes.push({ rowId: row.id, columnId: column.id, value: taken.value });
       pos += taken.count;
       cursor++;
     }
   }
+  Object.defineProperty(changes, 'skipped', { value: skipped });
   return changes;
 }
 

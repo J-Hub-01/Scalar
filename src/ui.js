@@ -4,7 +4,7 @@ import {
   editableColumns, emptyTable, moveColumn, renameColumn, retypeColumn,
   setCell, sortRows, valueFor
 } from './model.js';
-import { setupSpeech } from './speech.js';
+import { setupSpeech, voiceResultMessage } from './speech.js';
 import { splitTrigger } from './parser.js';
 import { exportCsv, importCsv } from './csv.js';
 import { loadSessionReport, saveSession } from './storage.js';
@@ -327,11 +327,12 @@ function apply(options) {
   const live = options?.live === true;
   if (!live && speech.listening()) { speech.stop(); return false; }
   if (field.value === lastApplied) { announce('This text was already applied. Edit it to apply another change.'); return false; }
+  const heard = field.value;
   const spoken = splitTrigger(field.value);
   if (spoken.apply) { field.value = spoken.text; speech.syncField(); }
   const result = execute(session, field.value, entryOptions());
-  if (result.help) { showHelp(); announce(result.message); field.value = ''; speech.syncField(); return true; }
-  if (!result.ok) { announce(live ? `Heard “${field.value}”. ${result.message} Say it again.` : result.message); field.focus(); return false; }
+  if (result.help) { showHelp(); announce(live ? voiceResultMessage(heard, result.message) : result.message); field.value = ''; speech.syncField(); return true; }
+  if (!result.ok) { announce(live ? voiceResultMessage(heard, `${result.message} Say it again.`) : result.message); field.focus(); return false; }
   session = result.session;
   changed = result.changed || [];
   lastApplied = null;
@@ -341,7 +342,8 @@ function apply(options) {
   renderColumnSelect();
   if (result.mode) setMode(result.mode, result.columnId);
   renderTable();
-  announce(withSaveWarning(result.message, saved));
+  const message = withSaveWarning(result.message, saved);
+  announce(live ? voiceResultMessage(heard, message) : message);
   if (changed.length) selectCell(changed.at(-1).rowId, changed.at(-1).columnId, false);
   field.focus();
   return true;
