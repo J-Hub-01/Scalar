@@ -2,7 +2,7 @@ import {
   addColumn, addRow, cloneTable, editableColumns, emptyTable, norm,
   setCell, valueFor
 } from './model.js';
-import { parseCommand, parseFill, parseNumber, parseRows, resolveRow } from './parser.js';
+import { parseCommand, parseFill, parseNumber, parseRows, resolveRow, tidyFill } from './parser.js';
 
 export function createSession(data = emptyTable()) {
   return { data, undo: [] };
@@ -77,6 +77,28 @@ function rowLabel(data, row) {
   return column ? row.cells[column.id] : `row ${data.rows.findIndex(item => item.id === row.id) + 1}`;
 }
 
+// Finds the longest column name at the start of "Fill <column> <values>".
+function fillTarget(data, rest) {
+  const columns = editableColumns(data).sort((a, b) => b.name.length - a.name.length);
+  for (const column of columns) {
+    const pattern = column.name.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+    const match = new RegExp(`^${pattern}(?=$|[\\s,.:;])`, 'i').exec(rest);
+    if (match) return { column, body: rest.slice(match[0].length).replace(/^[\s,.:;]+/, '') };
+  }
+  throw new Error(`Say “Fill” followed by one of: ${columns.map(column => column.name).join(', ')}.`);
+}
+
+// Explains the likely mistake of speaking marks for existing rows while Add rows is selected.
+function rowsHelp(data, body) {
+  const words = body.split(/[\s,.:;]+/).filter(Boolean);
+  const column = data.columns.find(item => item.kind === 'number');
+  for (let count = Math.min(4, words.length - 1); column && count >= 1; count--) {
+    const { row } = resolveRow(data, words.slice(0, count).join(' '));
+    if (row) return `“${words.slice(0, count).join(' ')}” is already in the table. To enter marks, say “Fill ${column.name} ${words.slice(0, count).join(' ')} …” or choose Fill column.`;
+  }
+  return null;
+}
+
 export function execute(session, raw, options = {}) {
   const command = parseCommand(raw);
   if (command.type === 'undo') return undoChange(session);
@@ -101,18 +123,29 @@ export function execute(session, raw, options = {}) {
       const changed = changeCommand(data, command.target, command.value);
       return { ok: true, session: commitData(session, data), message: 'Changed one cell · Undo', changed: [changed] };
     }
-    if (options.mode === 'fill') {
-      const column = data.columns.find(item => item.id === options.columnId);
+    if (command.type === 'rowsMode') return { ok: true, session, mode: 'rows', message: 'Add rows selected. Speak values in column order.' };
+    const target = command.type === 'fill' ? fillTarget(data, command.rest) : null;
+    if (target && !target.body) {
+      return { ok: true, session, mode: 'fill', columnId: target.column.id, message: `Filling ${target.column.name}. Say a name and a value.` };
+    }
+    if (target || (options.mode === 'fill' && !command.rows)) {
+      const column = target?.column ?? data.columns.find(item => item.id === options.columnId);
       if (!column) throw new Error('Choose a column to fill.');
       const selectedIndex = options.selectedCell?.columnId === column.id
         ? data.rows.findIndex(row => row.id === options.selectedCell.rowId && !row.cells[column.id]) : -1;
       const firstEmpty = data.rows.findIndex(row => !row.cells[column.id]);
       const startRow = selectedIndex >= 0 ? selectedIndex : firstEmpty;
-      const changes = parseFill(data, column, command.body, startRow);
+      const body = target?.body ?? command.body;
+      const changes = parseFill(data, column, column.kind === 'number' ? tidyFill(data, body) : body, startRow);
       for (const change of changes) setCell(data, change.rowId, change.columnId, change.value);
-      return { ok: true, session: commitData(session, data), message: `Filled ${changes.length} cell${changes.length === 1 ? '' : 's'} · Undo`, changed: changes };
+      return { ok: true, session: commitData(session, data), mode: 'fill', columnId: column.id, message: `Filled ${changes.length} cell${changes.length === 1 ? '' : 's'} · Undo`, changed: changes };
     }
-    const rows = parseRows(data, command.body);
+    let rows;
+    try { rows = parseRows(data, command.body); }
+    catch (error) {
+      const order = editableColumns(data).map(column => column.name).join(', ');
+      throw new Error(rowsHelp(data, command.body) ?? `${error.message} Expected order: ${order}.`);
+    }
     const changed = [];
     const emptyRows = data.rows.filter(row => editableColumns(data).every(column => !row.cells[column.id]));
     for (let index = 0; index < rows.length; index++) {
@@ -127,7 +160,7 @@ export function execute(session, raw, options = {}) {
         if (value) changed.push({ rowId: row.id, columnId: column.id });
       }
     }
-    return { ok: true, session: commitData(session, data), message: `Added ${rows.length} row${rows.length === 1 ? '' : 's'} · Undo`, changed };
+    return { ok: true, session: commitData(session, data), mode: 'rows', message: `Added ${rows.length} row${rows.length === 1 ? '' : 's'} · Undo`, changed };
   } catch (error) {
     return { ok: false, session, message: /Nothing changed\./.test(error.message) ? error.message : `${error.message} Nothing changed.` };
   }

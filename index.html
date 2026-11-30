@@ -16,6 +16,7 @@
         <label for="command">Values or command</label>
         <textarea id="command" rows="2" placeholder="E25543 Om 20 25 E25544 Neha Das 18 22" aria-describedby="next-hint"></textarea>
         <p id="next-hint"></p>
+        <p class="voice-tip">Hands-free: end with “apply now”. Say “Fill Maths” to switch column.</p>
         <button id="sample-fill" type="button" hidden>Try “Om 15, Neha 18”</button>
       </div>
       <fieldset class="modes"><legend>Entry mode</legend><label><input type="radio" name="mode" value="rows" checked> Add rows</label><label><input type="radio" name="mode" value="fill"> Fill column</label></fieldset>
@@ -31,7 +32,7 @@
         <label id="include-wrap"><input id="column-include" type="checkbox"> Include in total</label>
         <div class="column-actions"><button id="column-add" type="button">Add column</button><button id="column-save" type="button">Save column</button><button id="column-left" type="button">Move left</button><button id="column-right" type="button">Move right</button><button id="column-sort-asc" type="button">Sort A–Z</button><button id="column-sort-desc" type="button">Sort Z–A</button><button id="column-delete" type="button">Delete column</button><button id="column-cancel" type="button">Close</button></div>
       </section>
-      <section id="help-panel" hidden aria-label="Help"><h2>Help</h2><p>Add rows is the default mode. Speak values in column order. Commas, full stops, new lines, and “next” separate values. Use “empty” or “skip” for a blank cell.</p><p>Fill column: choose a column, then say “Om 15, Neha 18” or select a cell and say “15 18”.</p><p>Commands: Add column Remarks; Change Om Maths to 17; Who is missing in Maths; Undo; Help.</p></section>
+      <section id="help-panel" hidden aria-label="Help"><h2>Help</h2><p><strong>Apply:</strong> press Enter, click Apply, or end your dictation with “apply now”. A mistake changes nothing; say “undo apply now” to reverse a change.</p><p><strong>Fill a column:</strong> “Fill Maths Om 15 and Neha 18”, or “Fill Maths” and then names with values. Without names, values fill downward.</p><p><strong>Add rows:</strong> say “Add rows”, then values in column order. Use commas or “next” to separate, and “empty” for a blank cell.</p><p><strong>Other commands:</strong> Add column Hindi out of 20; Add column Remarks; Add total column; Change Om Maths to 17; Who is missing in Maths; Undo; Help.</p></section>
       <div id="table-scroll"><table id="data-table"></table><div id="empty-state" hidden><h2>Your table is empty</h2><button id="load-example" type="button">Load example</button><div class="empty-actions"><button id="empty-import" type="button">Import CSV</button><button id="empty-add-row" type="button">Add row</button></div></div></div>
     </section>
   </main>

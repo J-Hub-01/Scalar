@@ -227,16 +227,45 @@ export function parseFill(data, column, raw, startRow = 0) {
   return changes;
 }
 
+const TRIGGER = /(?:^|[\s,.;:]+)apply\s+now[\s.!?]*$/i;
+
+export function splitTrigger(raw) {
+  const text = String(raw ?? '');
+  const body = text.replace(TRIGGER, '').trim();
+  return TRIGGER.test(text) && body ? { text: body, apply: true } : { text, apply: false };
+}
+
+const isSpokenValue = word => /^(?:absent|empty|skip)$/i.test(word) || parseNumber(word) !== null;
+
+// Removes punctuation and joining words that dictation tools commonly add between name and mark.
+export function tidyFill(data, raw) {
+  let text = String(raw).replace(/\r\n?/g, '\n');
+  const lines = text.split('\n').filter(line => line.trim());
+  const marker = /^\s*(?:[-•*]|\d+[.)])\s+(?=\p{L})/u;
+  if (lines.length > 1 && lines.every(line => marker.test(line))) text = lines.map(line => line.replace(marker, '')).join('\n');
+  text = text.replace(/;/g, ',').replace(/(?:\s*[:=]\s*|\s+[-–—]\s+)([\p{L}\p{N}.]+)/gu,
+    (match, word) => isSpokenValue(word.replace(/\.$/, '')) ? ` ${word}` : match);
+  return text.replace(/\s+and\s+/gi, (match, offset, whole) => {
+    const before = whole.slice(0, offset).trim().split(/\s+/).at(-1) ?? '';
+    if (!before.endsWith(',') && !isSpokenValue(before.replace(/[.,]$/, ''))) return match;
+    const after = whole.slice(offset + match.length).split(/[,.\n]/)[0].trim().split(/\s+/);
+    return after.some((_, index) => resolveRow(data, after.slice(0, index + 1).join(' ')).row) ? ', ' : match;
+  });
+}
+
 export function parseCommand(raw) {
   const text = String(raw ?? '').trim().replace(/[.!?]+$/, '').trim();
   let match;
-  if (/^undo$/i.test(text)) return { type: 'undo' };
+  if (/^undo(?:\s+(?:that|last|last change|change))?$/i.test(text)) return { type: 'undo' };
+  if ((match = /^fill\s+(?:column\s+)?([\s\S]+)$/i.exec(text))) return { type: 'fill', rest: match[1] };
+  if (/^add\s+rows?$/i.test(text)) return { type: 'rowsMode' };
+  if ((match = /^add\s+rows?\b[\s,:]+([\s\S]+)$/i.exec(text))) return { type: 'entry', body: match[1], rows: true };
   if (/^help$/i.test(text)) return { type: 'help' };
   if ((match = /^who\s+is\s+missing\s+in\s+(.+)$/i.exec(text))) return { type: 'missing', column: match[1] };
   if ((match = /^add\s+(total|average|rank)\s+column$/i.exec(text))) return { type: 'addCalculated', kind: match[1].toLowerCase() };
-  if ((match = /^add\s+column\s+(.+?)\s+out\s+of\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'number', max: match[2] };
-  if ((match = /^add\s+column\s+(.+?)\s+number$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'number' };
-  if ((match = /^add\s+column\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'text' };
+  if ((match = /^add\s+(?:a\s+)?(?:new\s+)?column\s+(.+?)\s+out\s+of\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'number', max: match[2] };
+  if ((match = /^add\s+(?:a\s+)?(?:new\s+)?column\s+(.+?)\s+number$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'number' };
+  if ((match = /^add\s+(?:a\s+)?(?:new\s+)?column\s+(.+)$/i.exec(text))) return { type: 'addColumn', name: match[1], kind: 'text' };
   if ((match = /^change\s+(.+?)\s+to\s+(.+)$/i.exec(text))) return { type: 'change', target: match[1], value: match[2] };
   if (/^(?:add|delete|remove|rename|read|select|sort|clear|undo|change|show|help|erase|move)\b/i.test(text)) return { type: 'invalid' };
   return { type: 'entry', body: text };

@@ -1,4 +1,6 @@
-export function setupSpeech({ field, button, announce, onTextChange = () => {} }) {
+import { splitTrigger } from './parser.js';
+
+export function setupSpeech({ field, button, announce, onTextChange = () => {}, onVoiceApply = () => false }) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let active = null;
   let lastValue = field.value;
@@ -17,6 +19,13 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
     field.focus();
     onTextChange();
     announce(message);
+    // Only a deliberate stop may apply; listening resumes after a successful hands-free entry.
+    if (attempt.stopping && splitTrigger(field.value).apply) {
+      insertion = null;
+      const applied = onVoiceApply();
+      lastValue = field.value;
+      if (applied && attempt.resume) toggle(true);
+    }
   }
 
   function startSession(attempt) {
@@ -31,6 +40,10 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
       field.value = join(attempt.before, join(attempt.completed, attempt.current).trim());
       lastValue = field.value;
       onTextChange();
+      if (!attempt.stopping && Array.from(event.results).at(-1)?.isFinal && splitTrigger(field.value).apply) {
+        attempt.resume = true;
+        stop();
+      }
     };
     recognition.onerror = event => {
       if (active !== attempt || event.error === 'no-speech') return;
@@ -56,7 +69,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
     catch { finish(active, 'Listening stopped.'); }
   }
 
-  function toggle() {
+  function toggle(resuming = false) {
     if (active) { stop(); return; }
     if (!Recognition) { announce('Live listen is unsupported in this browser.'); return; }
     const attempt = { before: field.value, completed: '', current: '', stopping: false, recognition: null };
@@ -64,7 +77,7 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
     try {
       startSession(attempt);
       (button.querySelector('.button-label') || button).textContent = 'Stop listening';
-      announce('Listening started.');
+      if (resuming !== true) announce('Listening started.');
     } catch (error) {
       finish(attempt, `Listening stopped: ${error.message || 'could not start'}.`);
     }
@@ -82,6 +95,15 @@ export function setupSpeech({ field, button, announce, onTextChange = () => {} }
     else insertion = null;
     lastValue = field.value;
     onTextChange();
+    // Dictation tools insert text in one step. Typing it letter by letter never applies.
+    if (insertion !== null && splitTrigger(field.value).apply) {
+      const dictated = field.value;
+      setTimeout(() => {
+        if (field.value !== dictated) return;
+        onVoiceApply();
+        lastValue = field.value;
+      }, 0);
+    }
   });
   document.addEventListener('keydown', event => {
     if (event.altKey && event.code === 'KeyM' && !event.repeat) { event.preventDefault(); toggle(); }

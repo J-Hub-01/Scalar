@@ -5,6 +5,7 @@ import {
   setCell, sortRows, valueFor
 } from './model.js';
 import { setupSpeech } from './speech.js';
+import { splitTrigger } from './parser.js';
 import { exportCsv, importCsv } from './csv.js';
 import { loadSessionReport, saveSession } from './storage.js';
 import { entryGuide, preferredFillColumn } from './hint.js';
@@ -319,15 +320,17 @@ function columnAction(operation) {
 }
 
 function apply() {
-  if (speech.listening()) { speech.stop(); return; }
-  if (field.value === lastApplied) { announce('This text was already applied. Edit it to apply another change.'); return; }
+  if (speech.listening()) { speech.stop(); return false; }
+  if (field.value === lastApplied) { announce('This text was already applied. Edit it to apply another change.'); return false; }
+  const spoken = splitTrigger(field.value);
+  if (spoken.apply) { field.value = spoken.text; speech.syncField(); }
   const result = execute(session, field.value, {
     mode: mode() === 'fill' ? 'fill' : 'rows',
     columnId: $('fill-column').value,
     selectedCell: selected
   });
-  if (result.help) { showHelp(); announce(result.message); return; }
-  if (!result.ok) { announce(result.message); field.focus(); return; }
+  if (result.help) { showHelp(); announce(result.message); field.value = ''; speech.syncField(); return true; }
+  if (!result.ok) { announce(result.message); field.focus(); return false; }
   session = result.session;
   changed = result.changed || [];
   lastApplied = null;
@@ -335,10 +338,18 @@ function apply() {
   speech.syncField();
   const saved = persist();
   renderColumnSelect();
+  if (result.mode) setMode(result.mode, result.columnId);
   renderTable();
   announce(withSaveWarning(result.message, saved));
   if (changed.length) selectCell(changed.at(-1).rowId, changed.at(-1).columnId, false);
   field.focus();
+  return true;
+}
+
+function setMode(next, columnId) {
+  document.querySelector(`input[name="mode"][value="${next}"]`).checked = true;
+  if (columnId) $('fill-column').value = columnId;
+  renderHint();
 }
 
 function showHelp() {
@@ -346,7 +357,7 @@ function showHelp() {
   $('help-button').setAttribute('aria-expanded', 'true');
 }
 
-const speech = setupSpeech({ field, button: $('listen'), announce, onTextChange: () => { lastApplied = null; } });
+const speech = setupSpeech({ field, button: $('listen'), announce, onTextChange: () => { lastApplied = null; }, onVoiceApply: apply });
 field.addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); apply(); }
 });
@@ -371,6 +382,7 @@ $('add-row').addEventListener('click', () => {
 $('load-example').addEventListener('click', () => {
   $('fill-column').value = '';
   commit(exampleTable(), 'Loaded example class · Undo');
+  setMode('fill', session.data.columns.find(column => column.name === 'Maths')?.id);
   $('sample-fill').hidden = false;
   $('load-example').blur();
   field.focus();
